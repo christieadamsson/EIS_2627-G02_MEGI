@@ -137,11 +137,97 @@
         }).join('');
     }
 
+    // --- 2c. Pricing (spec §5): the admin sets base fee, rate per km and rate per kg ---
+    // New prices only apply to NEW orders; existing orders keep the price they were created with.
+
+    function setupPricing() {
+        const form = document.getElementById('pricing-form');
+        if (!form) return;
+        const msg = document.getElementById('pricing-msg');
+        const fields = ['feeBase', 'rateKm', 'rateKg'];
+
+        function readForm() {
+            const rates = {};
+            fields.forEach(function (f) { rates[f] = form.elements[f].value.trim() === '' ? NaN : Number(form.elements[f].value); });
+            return rates;
+        }
+
+        // Every rate: a number from 0 to the field's max, with at most 2 decimals (cents)
+        function problem(rates) {
+            const labels = { feeBase: 'Base fee', rateKm: 'Rate per km', rateKg: 'Rate per kg' };
+            for (let i = 0; i < fields.length; i++) {
+                const f = fields[i];
+                const max = Number(form.elements[f].max);
+                if (!Number.isFinite(rates[f])) return labels[f] + ' must be a number.';
+                if (rates[f] < 0 || rates[f] > max) return labels[f] + ' must be between €0 and €' + max + '.';
+                if (Math.abs(rates[f] * 100 - Math.round(rates[f] * 100)) > 1e-6) {
+                    return labels[f] + ' can have at most 2 decimals (cents).';
+                }
+            }
+            return '';
+        }
+
+        // The worked example from the specification, with the rates in the form
+        function renderExample() {
+            const rates = readForm();
+            const box = document.getElementById('pricing-example');
+            if (problem(rates)) { box.textContent = ''; return; }
+            const q = pdpCalculatePrice(15, 3, 0.02, rates);
+            box.textContent = 'Example (15 km, 3 kg, 0.02 m³ → ' + q.chargeableKg.toFixed(1) + ' kg chargeable): ' +
+                pdpFormatEuro(q.feeBase) + ' + ' + pdpFormatEuro(q.distanceCharge) + ' + ' +
+                pdpFormatEuro(q.weightCharge) + ' = ' + pdpFormatEuro(q.total);
+        }
+
+        function fill(rates) {
+            fields.forEach(function (f) { form.elements[f].value = Number(rates[f]).toFixed(2); });
+            renderExample();
+        }
+
+        function renderUpdated() {
+            const saved = pdpGetPricing();
+            document.getElementById('pricing-updated').textContent = saved.updatedAt
+                ? 'Last changed by ' + (saved.updatedBy || 'admin') + ' on ' + pdpFormatDateTime(saved.updatedAt) + '. Applies to new orders only.'
+                : 'Using the default prices from the specification. Changes apply to new orders only.';
+        }
+
+        form.addEventListener('input', function () { msg.textContent = ''; renderExample(); });
+        document.getElementById('pricing-defaults').addEventListener('click', function () {
+            fill(PDP_DEFAULT_PRICING);
+            msg.className = 'profile-msg';
+            msg.textContent = 'Spec defaults filled in – click "Save prices" to use them.';
+        });
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            const rates = readForm();
+            const error = problem(rates);
+            if (error) {
+                msg.className = 'profile-msg profile-msg-error';
+                msg.textContent = error;
+                return;
+            }
+            if (!pdpHasAccess(['admin'])) {
+                msg.className = 'profile-msg profile-msg-error';
+                msg.textContent = 'Only a logged-in admin can change prices.';
+                return;
+            }
+            const me = pdpCurrentUser();
+            pdpSavePricing(rates, me ? me.name : 'Admin');
+            fill(pdpGetPricing());
+            renderUpdated();
+            msg.className = 'profile-msg profile-msg-success';
+            msg.textContent = 'Prices saved. New orders use them from now on.';
+        });
+
+        fill(pdpGetPricing());
+        renderUpdated();
+    }
+
     // --- 3. Start ---
 
     document.addEventListener('DOMContentLoaded', function () {
         renderKpis();
         renderDeliveryChart();
+        setupPricing();
         // The admin manages staff accounts; every change updates the KPIs
         pdpPeopleManager({
             role: 'staff',

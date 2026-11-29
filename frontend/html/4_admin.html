@@ -55,6 +55,34 @@
         </div>
       </section>
   
+      <!-- Spec §5: the admin defines the price of orders (admin.js setupPricing) -->
+      <section class="card">
+        <h2>Pricing</h2>
+        <p class="pricing-formula">Price = base fee + distance (km) × rate per km + chargeable weight (kg) × rate per kg.
+          Chargeable weight = the greater of the actual weight and volume (m³) × 200.</p>
+        <form id="pricing-form" class="profile-form" novalidate>
+          <div class="profile-field">
+            <label for="pricing-fee-base">Base fee (€)</label>
+            <input type="number" id="pricing-fee-base" name="feeBase" min="0" max="1000" step="0.01" required>
+          </div>
+          <div class="profile-field">
+            <label for="pricing-rate-km">Rate per km (€)</label>
+            <input type="number" id="pricing-rate-km" name="rateKm" min="0" max="100" step="0.01" required>
+          </div>
+          <div class="profile-field">
+            <label for="pricing-rate-kg">Rate per kg (€)</label>
+            <input type="number" id="pricing-rate-kg" name="rateKg" min="0" max="100" step="0.01" required>
+          </div>
+          <div class="profile-field pricing-example" id="pricing-example" aria-live="polite"></div>
+          <div class="profile-actions">
+            <button type="submit" class="btn-save">Save prices</button>
+            <button type="button" class="btn-edit" id="pricing-defaults">Use spec defaults (2.50 / 0.40 / 0.30)</button>
+            <span class="profile-msg" id="pricing-msg" role="status"></span>
+          </div>
+        </form>
+        <p class="pricing-updated" id="pricing-updated"></p>
+      </section>
+
       <!-- The admin manages staff (people.js). Staff manage couriers on 5_staff.html. -->
 
       <!-- Staff who registered on 1_login.html and wait for the admin -->

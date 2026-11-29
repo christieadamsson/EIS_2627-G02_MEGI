@@ -2477,3 +2477,153 @@ footer {
     cursor: pointer;
 }
 
+/* Admin: Pricing card (spec §5) */
+.pricing-formula,
+.pricing-updated {
+    margin: 0 0 14px;
+    font-size: 13px;
+    color: #5e6c84;
+}
+
+.pricing-updated {
+    margin: 12px 0 0;
+}
+
+.profile-field input[type="number"] {
+    width: 100%;
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    font-family: 'Inter', sans-serif;
+    font-size: 14px;
+}
+
+.pricing-example {
+    align-self: end;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background-color: #f0f9ff;
+    color: #075985;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.pricing-example:empty {
+    display: none;
+}
+
+/* =========================================
+   WP3: delivery proposals with a 60-second countdown (dispatch.js)
+   ========================================= */
+.dispatch-panel {
+    margin-top: 20px;
+}
+
+.dispatch-offer {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 16px 24px;
+    align-items: center;
+    padding: 18px 20px;
+    border: 2px solid #72cff9;
+    border-radius: 14px;
+    background-color: #f0f9ff;
+}
+
+.dispatch-offer-label {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #0369a1;
+}
+
+.dispatch-offer-title {
+    margin: 4px 0 8px;
+    font-size: 18px;
+    color: #0f172a;
+}
+
+.dispatch-offer-route {
+    margin-top: 8px;
+    font-size: 13px;
+    color: #475569;
+}
+
+.dispatch-offer-timer {
+    min-width: 150px;
+    text-align: center;
+}
+
+.dispatch-seconds {
+    display: block;
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 56px;
+    line-height: 1;
+    color: #075985;
+}
+
+.dispatch-seconds-label {
+    font-size: 12px;
+    color: #475569;
+}
+
+.dispatch-bar {
+    height: 8px;
+    margin-top: 8px;
+    border-radius: 4px;
+    background-color: #e2e8f0;
+    overflow: hidden;
+}
+
+.dispatch-bar-fill {
+    height: 100%;
+    width: 100%;
+    background-color: #0ea5e9;
+    transition: width 0.25s linear;
+}
+
+.dispatch-bar-fill.dispatch-bar-low {
+    background-color: #d92d20;
+}
+
+.dispatch-offer-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 10px;
+}
+
+.dispatch-status {
+    margin: 12px 0 0;
+    font-size: 14px;
+}
+
+.dispatch-status:empty {
+    display: none;
+}
+
+.dispatch-status-success { color: #065f46; font-weight: 600; }
+.dispatch-status-error   { color: #b42318; font-weight: 600; }
+.dispatch-status-warn    { color: #7a4b00; font-weight: 600; }
+.dispatch-status-info    { color: #475569; }
+
+.dispatch-queue {
+    margin-top: 16px;
+}
+
+.dispatch-queue summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: #0f172a;
+}
+
+.status-badge.status-offered {
+    background-color: #e0f2fe;
+    color: #075985;
+}
+
+@media (max-width: 700px) {
+    .dispatch-offer { grid-template-columns: 1fr; }
+    .dispatch-offer-timer { text-align: left; }
+}
+

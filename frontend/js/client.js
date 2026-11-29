@@ -34,6 +34,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let destinationMarker = null;
     let routeLine = null;
     let routeRequestId = 0;
+    let roadDistanceKm = null;   // road distance from OSRM (spec §5); null until a road route was found
     let routeRequestController = null;
 
     function escapeHtml(text) {
@@ -133,6 +134,13 @@ document.addEventListener('DOMContentLoaded', () => {
             { title: timeLabel, value: timeValue, note: 'placed ' + pdpFormatDateTime(order.createdAt) },
             { title: 'Delivery attempt', value: String(order.attempt || 1), note: order.attempt > 1 ? 'earlier attempt cancelled' : 'first attempt' }
         ];
+        // Price fixed when the order was created (spec §5)
+        if (typeof order.price === 'number') {
+            const b = order.priceBreakdown;
+            cards.splice(1, 0, { title: 'Price', value: pdpFormatEuro(order.price),
+                note: b ? 'base ' + pdpFormatEuro(b.feeBase) + ' + distance ' + pdpFormatEuro(b.distanceCharge) +
+                          ' + weight ' + pdpFormatEuro(b.weightCharge) : '' });
+        }
 
         return '<div class="tracking-stats">' + cards.map(c => `
             <div class="tracking-stat${c.wide ? ' tracking-stat-wide' : ''}">
@@ -244,6 +252,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <strong>${escapeHtml(o.recipient)} — ${escapeHtml(o.id)}</strong>
                     <span>${escapeHtml(o.address)}<br>${o.originLat.toFixed(4)}, ${o.originLng.toFixed(4)} → ${o.destLat.toFixed(4)}, ${o.destLng.toFixed(4)}</span>
                     <span class="order-dates">${orderCardDates(o)}</span>
+                    ${typeof o.price === 'number' ? `<span class="order-price">Price ${escapeHtml(pdpFormatEuro(o.price))}</span>` : ''}
                     <span class="status-badge-inline ${badgeClass(o.status)}">${escapeHtml(o.status)}</span>
                 </div>
                 <button type="button" class="btn-view-status" data-id="${escapeHtml(o.id)}">View status</button>
@@ -308,6 +317,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const origin = readPoint(originLatitude, originLongitude);
         const destination = readPoint(destinationLatitude, destinationLongitude);
+        roadDistanceKm = null;   // the old road distance no longer fits these points
+        updatePrice();
 
         if (destination) {
             if (!destinationMarker) {
@@ -366,6 +377,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     throw new Error('No drivable route was found for these points.');
                 }
 
+                // OSRM gives the road distance in metres: this is what the price uses
+                roadDistanceKm = Number(data.routes[0].distance) / 1000;
+                updatePrice();
                 routeLine.setLatLngs(coordinates.map(point => [point[1], point[0]]));
                 routeLine.setStyle({ color: '#0284c7', weight: 5, dashArray: null });
                 orderMap.fitBounds(routeLine.getBounds(), { padding: [40, 40], maxZoom: 15 });
@@ -488,10 +502,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
 
-    // --- PRICE ESTIMATE ---
-    const BASE_PRICE = 5.0;
-    const RATE_PER_KG = 1.5;
-
+    // --- PRICE ESTIMATE (spec §5, rates set by the admin) ---
     function positiveNumber(id) {
         const value = Number(document.getElementById(id).value);
         return document.getElementById(id).value.trim() !== '' && Number.isFinite(value) && value > 0 ? value : null;
@@ -506,26 +517,68 @@ document.addEventListener('DOMContentLoaded', () => {
         return 2 * R * Math.asin(Math.sqrt(h));
     }
 
-    function updatePrice() {
+    // Road distance from OSRM; while it is loading or unavailable, the straight line is used
+    function currentDistance(origin, destination) {
+        if (roadDistanceKm !== null) return { km: roadDistanceKm, source: 'road' };
+        if (origin && destination) return { km: distanceKm(origin, destination), source: 'straight' };
+        return null;
+    }
+
+    // The price shown to the client – also stored with the order when it is created
+    function currentQuote() {
         const l = positiveNumber('parcel-length');
         const w = positiveNumber('parcel-width');
         const h = positiveNumber('parcel-height');
         const kg = positiveNumber('parcel-weight');
-        const origin = readPoint(originLatitude, originLongitude);
-        const destination = readPoint(destinationLatitude, destinationLongitude);
-
-        document.getElementById('price-distance').textContent =
-            origin && destination ? distanceKm(origin, destination).toFixed(1) + ' km' : '—';
-
-        if (l && w && h && kg) {
-            const chargeable = Math.max(kg, (l * w * h) / 5000);
-            document.getElementById('price-weight').textContent = chargeable.toFixed(2) + ' kg';
-            document.getElementById('price-total').textContent = '€' + (BASE_PRICE + chargeable * RATE_PER_KG).toFixed(2);
-        } else {
-            document.getElementById('price-weight').textContent = '—';
-            document.getElementById('price-total').textContent = '—';
-        }
+        const distance = currentDistance(readPoint(originLatitude, originLongitude),
+                                         readPoint(destinationLatitude, destinationLongitude));
+        if (!l || !w || !h || !kg || !distance) return null;
+        const quote = pdpCalculatePrice(distance.km, kg, (l * w * h) / 1000000);
+        quote.distanceSource = distance.source;
+        return quote;
     }
+
+    function updatePrice() {
+        const rates = pdpGetPricing();
+        const set = (id, text) => { document.getElementById(id).textContent = text; };
+        const distance = currentDistance(readPoint(originLatitude, originLongitude),
+                                         readPoint(destinationLatitude, destinationLongitude));
+        const kg = positiveNumber('parcel-weight');
+        const l = positiveNumber('parcel-length');
+        const w = positiveNumber('parcel-width');
+        const h = positiveNumber('parcel-height');
+
+        set('price-base', pdpFormatEuro(rates.feeBase));
+
+        if (distance) {
+            set('price-distance-detail', distance.km.toFixed(1) + ' km × ' + pdpFormatEuro(rates.rateKm) + '/km' +
+                (distance.source === 'road' ? ' (road route)' : ' (straight line until the road route loads)'));
+            set('price-distance-charge', pdpFormatEuro(pdpRoundMoney(distance.km * rates.rateKm)));
+        } else {
+            set('price-distance-detail', 'set origin and destination · ' + pdpFormatEuro(rates.rateKm) + '/km');
+            set('price-distance-charge', '—');
+        }
+
+        if (kg && l && w && h) {
+            const volumetric = (l * w * h) / 1000000 * PDP_VOLUMETRIC_FACTOR;
+            const chargeable = Math.max(kg, volumetric);
+            set('price-weight-detail', chargeable.toFixed(2) + ' kg × ' + pdpFormatEuro(rates.rateKg) + '/kg · ' +
+                (volumetric > kg ? 'volumetric (' + volumetric.toFixed(2) + ' kg) is higher than actual ' + kg + ' kg'
+                                 : 'actual weight (volumetric ' + volumetric.toFixed(2) + ' kg)'));
+            set('price-weight-charge', pdpFormatEuro(pdpRoundMoney(chargeable * rates.rateKg)));
+        } else {
+            set('price-weight-detail', 'enter weight and size · ' + pdpFormatEuro(rates.rateKg) + '/kg');
+            set('price-weight-charge', '—');
+        }
+
+        const quote = currentQuote();
+        set('price-total', quote ? pdpFormatEuro(quote.total) : '—');
+    }
+
+    // The admin changed the rates in another tab
+    window.addEventListener('storage', event => {
+        if (event.key === 'pdpPricing') updatePrice();
+    });
 
     ['parcel-length', 'parcel-width', 'parcel-height', 'parcel-weight',
      'origin-latitude', 'origin-longitude', 'destination-latitude', 'destination-longitude'].forEach(id => {
@@ -663,11 +716,26 @@ document.addEventListener('DOMContentLoaded', () => {
             cancelledAt: null,
             pod: null
         };
+        // Price at the moment of ordering (later rate changes do not change it)
+        const quote = currentQuote();
+        if (quote) {
+            order.price = quote.total;
+            order.distanceKm = Number(quote.distanceKm.toFixed(2));
+            order.priceBreakdown = {
+                feeBase: quote.feeBase, distanceCharge: quote.distanceCharge,
+                weightCharge: quote.weightCharge, chargeableKg: Number(quote.chargeableKg.toFixed(2)),
+                distanceSource: quote.distanceSource
+            };
+        }
         const orders = pdpGetOrders();
         orders.push(order);
         pdpSaveOrders(orders);
 
-        showShipmentMessage('success', 'Shipment created! Your tracking number is ' + order.id + '.');
+        showShipmentMessage('success', 'Shipment created! Your tracking number is ' + order.id +
+            (typeof order.price === 'number' ? ' · Price ' + pdpFormatEuro(order.price) +
+                (order.priceBreakdown ? ' (base ' + pdpFormatEuro(order.priceBreakdown.feeBase) +
+                    ' + distance ' + pdpFormatEuro(order.priceBreakdown.distanceCharge) +
+                    ' + weight ' + pdpFormatEuro(order.priceBreakdown.weightCharge) + ')' : '') : '') + '.');
 
         // Clear the form but keep the origin (the depot)
         ['recipient-name', 'delivery-address', 'product-description', 'product-category', 'parcel-length',

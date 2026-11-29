@@ -68,6 +68,22 @@
             <!-- Feedback message, filled by courier.js -->
             <p id="courier-msg" class="courier-msg" role="status" hidden></p>
 
+            <!-- WP3: delivery proposals with a 60-second window, live from the backend (dispatch.js) -->
+            <section class="panel dispatch-panel" id="dispatch-panel">
+                <h3 class="panel-title">Delivery proposals <span class="panel-note">live from the database · WP3</span></h3>
+                <div id="dispatch-offer"></div>
+                <p id="dispatch-status" class="dispatch-status" role="status" aria-live="polite"></p>
+                <details class="dispatch-queue">
+                    <summary>Dispatch queue – who has what in the database</summary>
+                    <div class="table-scroll">
+                        <table class="completed-table all-deliveries-table">
+                            <thead><tr><th>Order</th><th>Product</th><th>Courier</th><th>State</th><th>Created</th></tr></thead>
+                            <tbody id="dispatch-board"></tbody>
+                        </table>
+                    </div>
+                </details>
+            </section>
+
             <div class="cockpit-grid">
 
                 <!-- Left: vehicle + route -->
@@ -258,5 +274,6 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="../js/data.js"></script>
     <script src="../js/courier.js"></script>
+    <script src="../js/dispatch.js"></script>
 </body>
 </html>

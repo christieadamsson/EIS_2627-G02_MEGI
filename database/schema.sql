@@ -86,6 +86,22 @@ CREATE TABLE vehicle (
 ALTER TABLE courier
     ADD FOREIGN KEY (active_vehicle_id) REFERENCES vehicle(vehicle_id) ON DELETE SET NULL;
 
+-- Spec §5 Courier Order Pricing Model: the rates the admin can change (one row only).
+--   Price = fee_base + distance_km × rate_km + MAX(actual kg, volume m³ × 200) × rate_kg
+-- The price is calculated when an order is created and stored with the order,
+-- so later rate changes do not change the price of existing orders.
+CREATE TABLE pricing_config (
+    config_id       TINYINT PRIMARY KEY DEFAULT 1,
+    fee_base        DECIMAL(6,2) NOT NULL,
+    rate_km         DECIMAL(6,2) NOT NULL,
+    rate_kg         DECIMAL(6,2) NOT NULL,
+    updated_by      INT NULL,                -- admin who last changed the prices
+    updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (updated_by) REFERENCES admin(user_id) ON DELETE SET NULL,
+    CHECK (config_id = 1),
+    CHECK (fee_base >= 0 AND rate_km >= 0 AND rate_kg >= 0)
+) ;
+
 CREATE TABLE route (
     route_id        INT AUTO_INCREMENT PRIMARY KEY,
     courier_id      INT NOT NULL,
@@ -167,6 +183,9 @@ WHERE o.status = 'Completed'
 -- Passwords are hashed with PHP password_hash():
 --   client123, courier123, coraline123, confucius123, cleopatra123, staff123, admin123
 -- =========================================================
+
+-- Default prices from the specification (§5.2): €2.50 base, €0.40/km, €0.30/kg
+INSERT INTO pricing_config (config_id, fee_base, rate_km, rate_kg) VALUES (1, 2.50, 0.40, 0.30);
 
 INSERT INTO vehicle_type (type_id, type_name) VALUES
     (1, 'Bike'), (2, 'Moto'), (3, 'Van'), (4, 'Truck');

@@ -226,6 +226,60 @@ function pdpFindOrder(id) {
     });
 }
 
+// =========================================
+// Courier Order Pricing Model (spec §5) – ONE formula for every page
+//   Price = Fee_base + Distance_km × Rate_km + MAX(actual kg, volume m³ × 200) × Rate_kg
+// The admin changes the three rates on 4_admin.html ("pdpPricing" in localStorage).
+// Sprint 2: the same rates live in the pricing_config table and the server calculates the price.
+// =========================================
+const PDP_DEFAULT_PRICING = { feeBase: 2.50, rateKm: 0.40, rateKg: 0.30 };
+const PDP_VOLUMETRIC_FACTOR = 200;   // kg per m³  (= L × W × H in cm ÷ 5000)
+
+function pdpGetPricing() {
+    const saved = pdpLoad('pdpPricing', PDP_DEFAULT_PRICING);
+    return {
+        feeBase: Number(saved.feeBase),
+        rateKm: Number(saved.rateKm),
+        rateKg: Number(saved.rateKg),
+        updatedAt: saved.updatedAt || null,
+        updatedBy: saved.updatedBy || null
+    };
+}
+
+function pdpSavePricing(rates, byName) {
+    pdpSave('pdpPricing', {
+        feeBase: rates.feeBase, rateKm: rates.rateKm, rateKg: rates.rateKg,
+        updatedAt: pdpNow(), updatedBy: byName || ''
+    });
+}
+
+function pdpRoundMoney(value) {
+    return Math.round(value * 100) / 100;
+}
+
+// Full breakdown, e.g. pdpCalculatePrice(15, 3, 0.02) -> total 9.70 with the default rates
+function pdpCalculatePrice(distanceKm, weightKg, volumeM3, rates) {
+    const r = rates || pdpGetPricing();
+    const volumetricKg = Number(volumeM3) * PDP_VOLUMETRIC_FACTOR;
+    const chargeableKg = Math.max(Number(weightKg), volumetricKg);
+    const distanceCharge = pdpRoundMoney(Number(distanceKm) * r.rateKm);
+    const weightCharge = pdpRoundMoney(chargeableKg * r.rateKg);
+    return {
+        distanceKm: Number(distanceKm),
+        volumetricKg: volumetricKg,
+        chargeableKg: chargeableKg,
+        volumetricWins: volumetricKg > Number(weightKg),
+        feeBase: pdpRoundMoney(r.feeBase),
+        distanceCharge: distanceCharge,
+        weightCharge: weightCharge,
+        total: pdpRoundMoney(r.feeBase + distanceCharge + weightCharge)
+    };
+}
+
+function pdpFormatEuro(value) {
+    return '€' + Number(value).toFixed(2);
+}
+
 // Tracking is only for registered clients, and only for their OWN orders
 function pdpFindClientOrder(id, clientName) {
     const order = pdpFindOrder(id);
@@ -266,7 +320,7 @@ function pdpDaysUntil(dateString) {
 // Removes all saved prototype data so every page starts from the sample data again
 function pdpResetData() {
     ['pdpOrders', 'pdpVehicles', 'pdpPendingCouriers', 'pdpCourierVehicle', 'adminUsers',
-     'pendingStaff', 'registeredUsers', 'pdpUsersSeeded', 'pdpDemoNames', 'pdpDemoExtras', 'currentUser', 'adminProfile'].forEach(function (key) {
+     'pendingStaff', 'registeredUsers', 'pdpUsersSeeded', 'pdpDemoNames', 'pdpDemoExtras', 'pdpPricing', 'currentUser', 'adminProfile'].forEach(function (key) {
         localStorage.removeItem(key);
     });
 }
