@@ -13,7 +13,7 @@
 // Logged-in courier (falls back to the demo courier)
 let currentUser = null;
 try { currentUser = JSON.parse(localStorage.getItem('currentUser')); } catch (e) { currentUser = null; }
-const ME = (currentUser && currentUser.role === 'courier') ? currentUser.name : 'Constantino Courier';
+let ME = (currentUser && currentUser.role === 'courier') ? currentUser.name : 'Constantino Courier';
 document.getElementById('courier-name').textContent = ME;
 
 const message = document.getElementById('courier-msg');
@@ -23,6 +23,120 @@ let map = null;
 let mapLayer = null;
 let mapRouteRequestId = 0;
 let mapRouteController = null;
+const selectedIds = new Set();   // WP2: orders ticked in "Available orders"
+
+
+// --- 0. WP2 backend: PHP REST API in backend/api/routes ---
+// When the site runs on the PHP server (MAMP), route data comes from the database and every change is
+// checked by the backend (RouteService.php: capacity of the vehicle type, one active route, ...).
+// Opened directly as a file, the page keeps using the browser prototype data (data.js) as in Sprint 1.
+
+const ROUTE_API = '../../backend/api/routes/';
+let backend = null;   // last answer of state.php, or null in prototype mode
+let busy = false;     // one request at a time (no double clicks)
+
+// GET (no body) or POST with a JSON body; resolves with "data", rejects with the backend's message
+// TEMPORARY until the backend login exists: like dispatch.js (WP3), tell PHP which demo courier this is.
+// TODO(login): remove the X-Demo-User header - PHP will use the session instead.
+function apiRequest(endpoint, body) {
+    const me = pdpCurrentUser();
+    const headers = { Accept: 'application/json', 'X-Demo-User': me && me.username ? me.username : '' };
+    const options = { cache: 'no-store', credentials: 'same-origin', headers: headers };
+    if (body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+        options.method = 'POST';
+        options.body = JSON.stringify(body);
+    }
+    return fetch(ROUTE_API + endpoint, options).then(function (response) {
+        const type = response.headers.get('Content-Type') || '';
+        if (type.indexOf('application/json') === -1) throw new Error('no-backend');   // e.g. Live Server: no PHP
+        return response.json()
+            .catch(function () { throw new Error('The server answered HTTP ' + response.status + ' without data.'); })
+            .then(function (answer) {
+                if (!answer.success) throw new Error(answer.error || 'The server answered HTTP ' + response.status + '.');
+                return answer.data;
+            });
+    });
+}
+
+function loadBackendState() {
+    return apiRequest('state.php').then(function (state) {
+        backend = state;
+        ME = state.courier.name;
+        document.getElementById('courier-name').textContent = ME;
+        return state;
+    });
+}
+
+// Runs one change on the server, then reloads everything from the database
+function backendAction(endpoint, body, successText) {
+    if (busy) return Promise.resolve();
+    busy = true;
+    document.body.classList.add('is-busy');
+    return apiRequest(endpoint, body)
+        .then(function (result) {
+            return loadBackendState().then(function () {
+                render();
+                showMessage('success', typeof successText === 'function' ? successText(result) : successText);
+            });
+        })
+        .catch(function (error) {
+            showMessage('error', error.message);
+            // Show the real state again (e.g. the vehicle select after a refused change)
+            return loadBackendState().then(render).catch(function () { /* keep the last state */ });
+        })
+        .finally(function () {
+            busy = false;
+            document.body.classList.remove('is-busy');
+        });
+}
+
+// Database rows -> the same object shape the prototype uses, so every render function works for both
+function dbTime(value) {
+    return value ? String(value).replace(' ', 'T') : null;
+}
+
+function fromDbOrder(o) {
+    return {
+        id: '#' + o.order_id,
+        dbId: o.order_id,
+        recipient: o.description,
+        address: 'Drop-off ' + o.dest_lat.toFixed(4) + ', ' + o.dest_lon.toFixed(4),
+        product: { description: o.description, category: o.category, weightKg: o.weight_kg, volumeM3: o.volume_m3 },
+        status: o.status,
+        attempt: o.attempt,
+        courier: o.courier_id === null ? null : (o.courier_id === backend.courier.courier_id ? ME : (o.courier_name || 'Courier ' + o.courier_id)),
+        vehicle: o.license_plate || null,
+        originLat: o.origin_lat,
+        originLng: o.origin_lon,
+        destLat: o.dest_lat,
+        destLng: o.dest_lon,
+        createdAt: dbTime(o.created_at),
+        acceptedAt: dbTime(o.accepted_at),
+        pickedUpAt: dbTime(o.picked_up_at),
+        completedAt: dbTime(o.completed_at),
+        pod: o.pod_type ? { type: o.pod_type } : null
+    };
+}
+
+function fromDbVehicle(v) {
+    return {
+        dbId: v.vehicle_id,
+        plate: v.license_plate,
+        model: v.model,
+        type: v.type,
+        courier: ME,
+        maxWeightKg: v.max_weight_kg,   // limits of the vehicle TYPE (WP2)
+        maxVolM3: v.max_vol_m3,
+        insuranceExpiry: v.insurance_expiry_date,
+        inspectionExpiry: v.inspection_expiry_date,
+        status: v.approval_status
+    };
+}
+
+function dbIdOf(id) {
+    return Number(String(id).replace('#', ''));
+}
 
 
 // --- 1. Helpers ---
@@ -50,6 +164,7 @@ function showMessage(type, text) {
 }
 
 function myVehicles() {
+    if (backend) return backend.vehicles.map(fromDbVehicle);
     return pdpGetVehicles().filter(function (v) { return v.courier === ME; });
 }
 
@@ -127,6 +242,17 @@ function renderVehicleSelect(route, started) {
         vehicleSelect.appendChild(option);
     });
 
+    if (backend) {
+        // The database knows the active vehicle (courier.active_vehicle_id)
+        vehicleSelect.value = backend.vehicle ? backend.vehicle.license_plate : '';
+        if (!backend.vehicle) {
+            vehicleSelect.insertAdjacentHTML('afterbegin', '<option value="" disabled>Choose a vehicle…</option>');
+            vehicleSelect.value = '';
+        }
+        vehicleSelect.disabled = started;
+        return;
+    }
+
     // Keep the vehicle of a running route, else the saved choice, else the first usable one
     const usable = vehicles.filter(function (v) { return vehicleProblem(v) === ''; });
     let value = routeVehicle || saved;
@@ -137,16 +263,22 @@ function renderVehicleSelect(route, started) {
     vehicleSelect.disabled = started;   // no vehicle change during a route
 }
 
+// One load bar: "used / limit unit", red when the limit is exceeded
+function renderLoadBar(labelId, fillId, used, max, unit, digits) {
+    const percent = max ? Math.min(100, (used / max) * 100) : 0;
+    document.getElementById(labelId).textContent = used.toFixed(digits) + ' / ' + max + ' ' + unit;
+    const fill = document.getElementById(fillId);
+    fill.style.width = percent + '%';
+    fill.classList.toggle('over', max > 0 && used > max);
+}
+
+// WP2: the cumulative weight AND volume of the route against the vehicle's limits
 function renderLoad(route) {
     const vehicle = selectedVehicle();
-    const weight = routeWeight(route);
-    const max = vehicle ? vehicle.maxWeightKg : 0;
-    const percent = max ? Math.min(100, (weight / max) * 100) : 0;
-
-    document.getElementById('load-label').textContent = weight.toFixed(1) + ' / ' + max + ' kg';
-    const fill = document.getElementById('load-fill');
-    fill.style.width = percent + '%';
-    fill.classList.toggle('over', max > 0 && weight > max);
+    const volume = routeVolume(route);
+    renderLoadBar('load-label', 'load-fill', routeWeight(route), vehicle ? Number(vehicle.maxWeightKg) : 0, 'kg', 1);
+    renderLoadBar('volume-label', 'volume-fill', Number.isFinite(volume) ? volume : 0,
+        vehicle ? Number(vehicle.maxVolM3) : 0, 'm³', 3);
 }
 
 // "Placed 24 Nov 2026, 10:15 · Accepted 24 Nov 2026, 11:02 · ..."
@@ -221,14 +353,57 @@ function renderRoute(route, started) {
 
 function renderAvailable(available, started) {
     const list = document.getElementById('available-list');
+    // Forget ticks of orders that are no longer available
+    const ids = available.map(function (o) { return o.id; });
+    Array.from(selectedIds).forEach(function (id) { if (ids.indexOf(id) === -1 || started) selectedIds.delete(id); });
+
     if (available.length === 0) {
         list.innerHTML = '<p class="empty-text">No orders waiting at the moment.</p>';
+        renderPoolSelection(available, started);
         return;
     }
+    const blocked = started ? 'disabled title="Finish your current route first"' : '';
     list.innerHTML = available.map(function (o) {
-        return orderRow(o, `<button type="button" class="btn-secondary" data-action="add" data-id="${o.id}"
-            ${started ? 'disabled title="Finish your current route first"' : ''}>Add to route</button>`);
+        return orderRow(o, `
+            <label class="pool-check">
+                <input type="checkbox" data-select="${escapeHtml(o.id)}" ${selectedIds.has(o.id) ? 'checked' : ''} ${blocked}>
+                Select
+            </label>
+            <button type="button" class="btn-secondary" data-action="add" data-id="${o.id}" ${blocked}>Add to route</button>`);
     }).join('');
+    renderPoolSelection(available, started);
+}
+
+// WP2: what the route would weigh with the ticked orders (a preview only - the backend decides)
+function renderPoolSelection(available, started) {
+    const info = document.getElementById('pool-selection');
+    const button = document.getElementById('btn-add-selected');
+    const picked = available.filter(function (o) { return selectedIds.has(o.id); });
+    button.disabled = started || picked.length === 0;
+    button.textContent = picked.length > 1 ? 'Add ' + picked.length + ' selected to route' : 'Add selected to route';
+    info.classList.remove('pool-over');
+
+    if (started) {
+        info.textContent = 'Finish your current route before planning a new one.';
+        return;
+    }
+    if (picked.length === 0) {
+        info.textContent = 'Tick orders to combine them into one route.';
+        return;
+    }
+    const route = currentRoute();
+    const vehicle = selectedVehicle();
+    const kg = routeWeight(route) + routeWeight(picked);
+    const m3 = routeVolume(route) + routeVolume(picked);
+    let text = picked.length + ' selected · route would carry ' + kg.toFixed(1) + ' kg and ' + m3.toFixed(3) + ' m³';
+    if (vehicle) {
+        text += ' (limit ' + vehicle.maxWeightKg + ' kg / ' + vehicle.maxVolM3 + ' m³)';
+        if (kg > Number(vehicle.maxWeightKg) || m3 > Number(vehicle.maxVolM3) + 1e-9) {
+            text += ' – too much for ' + vehicle.plate + '.';
+            info.classList.add('pool-over');
+        }
+    }
+    info.textContent = text;
 }
 
 // Every open order of every courier, so colleagues can see who has what.
@@ -242,7 +417,8 @@ function deliveryState(o) {
 function renderAllDeliveries(orders) {
     const body = document.getElementById('all-deliveries-body');
     const open = orders.filter(function (o) {
-        return o.status === PDP_STATUS.INITIATED || o.status === PDP_STATUS.IN_PROGRESS;
+        // 'Pending' = paid and waiting in the database (backend mode)
+        return o.status === PDP_STATUS.INITIATED || o.status === PDP_STATUS.IN_PROGRESS || o.status === 'Pending';
     });
     if (open.length === 0) {
         body.innerHTML = '<tr><td colspan="7" class="empty-text">No open deliveries right now.</td></tr>';
@@ -301,7 +477,159 @@ function getDestinationPoint(order) {
     return [lat, lng];
 }
 
+// The route stops of the current mode: route orders in the browser prototype, or the
+// backend's ordered waypoints (pickups first, then drop-offs, nearest next stop each time)
+function currentRoute() {
+    if (backend) return backend.route ? backend.route.orders.map(fromDbOrder) : [];
+    return routeOrders(pdpGetOrders());
+}
+
+function completedList() {
+    return backend ? backend.completed.map(fromDbOrder) : completedOrders(pdpGetOrders());
+}
+
+function formatKm(meters) {
+    return (meters / 1000).toFixed(1) + ' km';
+}
+
+function formatMinutes(seconds) {
+    const minutes = Math.max(1, Math.round(seconds / 60));
+    return minutes < 60 ? minutes + ' min' : Math.floor(minutes / 60) + ' h ' + (minutes % 60) + ' min';
+}
+
+function waypointLabel(w) {
+    const orders = w.order_ids.map(function (id) { return '#' + id; }).join(', ');
+    if (w.type === 'pickup') {
+        const atDepot = Math.abs(w.lat - PDP_DEPOT.lat) < 1e-4 && Math.abs(w.lon - PDP_DEPOT.lng) < 1e-4;
+        return 'Pick up ' + orders + (atDepot ? ' at ' + PDP_DEPOT.name : '');
+    }
+    const order = backend.route.orders.find(function (o) { return o.order_id === w.order_ids[0]; });
+    return 'Deliver ' + orders + (order ? ' – ' + order.description : '');
+}
+
+// Numbered marker: dark = pickup, blue = drop-off
+function waypointMarker(w) {
+    const icon = L.divIcon({
+        className: 'stop-marker stop-' + w.type,
+        html: '<span>' + w.sequence + '</span>',
+        iconSize: [28, 28],
+        iconAnchor: [14, 14]
+    });
+    return L.marker([w.lat, w.lon], { icon: icon, title: waypointLabel(w) }).bindPopup(
+        '<strong>Stop ' + w.sequence + '</strong><br>' + escapeHtml(waypointLabel(w)));
+}
+
+function renderLegs(waypoints, legs) {
+    const list = document.getElementById('route-legs');
+    if (!waypoints.length) {
+        list.hidden = true;
+        list.innerHTML = '';
+        return;
+    }
+    list.innerHTML = waypoints.map(function (w, i) {
+        const leg = i > 0 && legs ? legs[i - 1] : null;
+        const meta = i === 0 ? 'Start' : (leg ? formatKm(leg.distance) + ' · ' + formatMinutes(leg.duration) : '');
+        return `<li class="route-leg route-leg-${w.type}">
+            <span class="route-leg-number">${w.sequence}</span>
+            <span class="route-leg-text">${escapeHtml(waypointLabel(w))}</span>
+            <span class="route-leg-meta">${escapeHtml(meta)}</span>
+        </li>`;
+    }).join('');
+    list.hidden = false;
+}
+
+// WP2: multi-waypoint road route from the OSRM API through all pickup and drop-off points
+function renderWaypointMap() {
+    const routeFeedback = document.getElementById('courier-route-feedback');
+    const requestId = ++mapRouteRequestId;
+    if (mapRouteController) mapRouteController.abort();
+    mapRouteController = null;
+
+    if (!window.L) {
+        document.getElementById('courier-map').innerHTML =
+            '<p class="empty-text" style="padding:20px;">The map could not load. Check your internet connection.</p>';
+        return;
+    }
+    if (!map) {
+        map = L.map('courier-map').setView([PDP_DEPOT.lat, PDP_DEPOT.lng], 14);
+        pdpAddTileLayer(map);
+    }
+    if (mapLayer) mapLayer.remove();
+    mapLayer = L.layerGroup().addTo(map);
+
+    const waypoints = backend.route ? backend.route.waypoints : [];
+    function drawBase() {
+        mapLayer.clearLayers();
+        L.marker([PDP_DEPOT.lat, PDP_DEPOT.lng]).addTo(mapLayer)
+            .bindPopup('<strong>' + escapeHtml(PDP_DEPOT.name) + '</strong><br>Depot');
+        completedList().forEach(function (o) {
+            L.circleMarker([o.destLat, o.destLng], { radius: 6, color: '#ffffff', weight: 2, fillColor: '#16a34a', fillOpacity: 1 })
+                .addTo(mapLayer).bindPopup(escapeHtml(o.id) + ' – delivered');
+        });
+    }
+    function drawStops() {
+        waypoints.forEach(function (w) { waypointMarker(w).addTo(mapLayer); });
+    }
+
+    drawBase();
+    renderLegs(waypoints, null);
+    if (waypoints.length < 2) {
+        map.setView([PDP_DEPOT.lat, PDP_DEPOT.lng], 14);
+        routeFeedback.textContent = 'Add orders to see the road route through all pickup and drop-off points.';
+        routeFeedback.dataset.state = '';
+        setTimeout(function () { map.invalidateSize(); }, 100);
+        return;
+    }
+
+    // Straight dashed line first, so something is visible even if OSRM cannot be reached
+    const points = waypoints.map(function (w) { return [w.lat, w.lon]; });
+    L.polyline(points, { color: '#0284c7', weight: 4, dashArray: '8 8' }).addTo(mapLayer);
+    drawStops();
+    map.fitBounds(L.latLngBounds(points), { padding: [40, 40] });
+    routeFeedback.textContent = 'Finding the road route through ' + waypoints.length + ' stops…';
+    routeFeedback.dataset.state = '';
+
+    const coordinates = points.map(function (p) { return p[1] + ',' + p[0]; }).join(';');
+    const routeUrl = 'https://router.project-osrm.org/route/v1/driving/' + coordinates +
+        '?overview=full&geometries=geojson&steps=false';
+    mapRouteController = new AbortController();
+    fetch(routeUrl, { signal: mapRouteController.signal })
+        .then(function (response) {
+            if (!response.ok) throw new Error('Route service returned HTTP ' + response.status);
+            return response.json();
+        })
+        .then(function (data) {
+            if (requestId !== mapRouteRequestId) return;
+            const osrmRoute = data.code === 'Ok' && data.routes && data.routes[0];
+            if (!osrmRoute || !osrmRoute.geometry || osrmRoute.geometry.coordinates.length < 2) {
+                throw new Error('No drivable route was found for these stops.');
+            }
+            const road = osrmRoute.geometry.coordinates.map(function (p) { return [p[1], p[0]]; });
+            drawBase();
+            L.polyline(road, { color: '#0284c7', weight: 5 }).addTo(mapLayer);
+            drawStops();
+            map.fitBounds(L.latLngBounds(road), { padding: [40, 40] });
+            renderLegs(waypoints, osrmRoute.legs);
+            routeFeedback.textContent = 'Road route through ' + waypoints.length + ' stops: ' +
+                formatKm(osrmRoute.distance) + ', about ' + formatMinutes(osrmRoute.duration) + '.';
+            routeFeedback.dataset.state = '';
+        })
+        .catch(function (error) {
+            if (error.name === 'AbortError' || requestId !== mapRouteRequestId) return;
+            routeFeedback.textContent = 'Road routing is unavailable; showing direct lines between the stops in order.';
+            routeFeedback.dataset.state = 'error';
+            console.warn('Could not load the courier road route', error);
+        });
+
+    setTimeout(function () { map.invalidateSize(); }, 100);
+}
+
 function renderMap(route) {
+    if (backend) {
+        renderWaypointMap();
+        return;
+    }
+    document.getElementById('route-legs').hidden = true;
     const container = document.getElementById('courier-map');
     const routeFeedback = document.getElementById('courier-route-feedback');
     const requestId = ++mapRouteRequestId;
@@ -429,16 +757,28 @@ function renderMap(route) {
 }
 
 function render() {
-    const orders = pdpGetOrders();
-    const route = routeOrders(orders);
-    const started = route.some(function (o) { return o.status === PDP_STATUS.IN_PROGRESS; });
-    const available = availableOrders(orders);
-    const completed = completedOrders(orders);
+    let orders, route, available, completed, started, systemOrders;
+    if (backend) {
+        // WP2: everything from the database (state.php)
+        route = currentRoute();
+        available = backend.available.map(fromDbOrder);
+        completed = backend.completed.map(fromDbOrder);
+        orders = backend.open_deliveries.map(fromDbOrder);
+        started = !!backend.route && backend.route.status === 'In Progress';
+        systemOrders = backend.system_orders;
+    } else {
+        orders = pdpGetOrders();
+        route = routeOrders(orders);
+        available = availableOrders(orders);
+        completed = completedOrders(orders);
+        started = route.some(function (o) { return o.status === PDP_STATUS.IN_PROGRESS; });
+        systemOrders = orders.length;
+    }
 
     document.getElementById('stat-route').textContent = route.length;
     document.getElementById('stat-available').textContent = available.length;
     document.getElementById('stat-completed').textContent = completed.length;
-    document.getElementById('stat-system-orders').textContent = orders.length;
+    document.getElementById('stat-system-orders').textContent = systemOrders;
 
     renderVehicleSelect(route, started);
     renderMyVehicles(route, started);
@@ -453,7 +793,60 @@ function render() {
 
 // --- 3. Actions ---
 
+// WP2: pool several ticked orders at once. In backend mode the server checks the combined weight
+// and volume and adds all of them or none.
+function addSelectedToRoute() {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    if (backend) {
+        backendAction('add.php', { order_ids: ids.map(dbIdOf) }, function (load) {
+            selectedIds.clear();
+            return ids.length + ' order(s) pooled into your route: ' + load.weight_kg + ' / ' + load.max_weight_kg +
+                ' kg and ' + load.volume_m3 + ' / ' + load.max_vol_m3 + ' m³.';
+        });
+        return;
+    }
+    // Prototype: check the combined load first, then add all of them (or none)
+    const orders = pdpGetOrders();
+    const picked = orders.filter(function (o) { return ids.indexOf(o.id) !== -1; });
+    const route = routeOrders(orders);
+    const vehicle = selectedVehicle();
+    if (route.some(function (o) { return o.status === PDP_STATUS.IN_PROGRESS; })) {
+        showMessage('error', 'Finish your current route first – only one active route at a time.');
+        return;
+    }
+    if (!vehicle) {
+        showMessage('error', 'Please select an approved vehicle first.');
+        return;
+    }
+    const kg = routeWeight(route) + routeWeight(picked);
+    const m3 = routeVolume(route) + routeVolume(picked);
+    if (kg > vehicle.maxWeightKg) {
+        showMessage('error', 'These orders do not fit: the route would weigh ' + kg.toFixed(1) + ' kg, but ' +
+            vehicle.plate + ' carries at most ' + vehicle.maxWeightKg + ' kg.');
+        return;
+    }
+    if (!Number.isFinite(m3) || exceedsVolumeCapacity(m3, vehicle, route.length + picked.length)) {
+        showMessage('error', 'These orders do not fit: the route would need ' + m3.toFixed(3) + ' m³, but ' +
+            vehicle.plate + ' carries at most ' + vehicle.maxVolM3 + ' m³.');
+        return;
+    }
+    const acceptedAt = pdpNow();
+    picked.forEach(function (o) { updateOrder(o.id, { courier: ME, acceptedAt: acceptedAt }); });
+    selectedIds.clear();
+    showMessage('success', picked.length + ' order(s) added to your route.');
+    render();
+}
+
 function addToRoute(id) {
+    if (backend) {
+        selectedIds.delete(id);
+        backendAction('add.php', { order_ids: [dbIdOf(id)] }, function (load) {
+            return id + ' added to your route (' + load.weight_kg + ' / ' + load.max_weight_kg + ' kg, ' +
+                load.volume_m3 + ' / ' + load.max_vol_m3 + ' m³).';
+        });
+        return;
+    }
     const orders = pdpGetOrders();
     const route = routeOrders(orders);
     const order = orders.find(function (o) { return o.id === id; });
@@ -493,12 +886,22 @@ function addToRoute(id) {
 }
 
 function removeFromRoute(id) {
+    if (backend) {
+        backendAction('remove.php', { order_id: dbIdOf(id) }, id + ' removed from your route.');
+        return;
+    }
     updateOrder(id, { courier: null, acceptedAt: null });
     showMessage('success', id + ' removed from your route.');
     render();
 }
 
 function startRoute() {
+    if (backend) {
+        backendAction('start.php', {}, function (result) {
+            return 'Route started with ' + result.orders_started + ' order(s) using ' + result.vehicle + '.';
+        });
+        return;
+    }
     const route = routeOrders(pdpGetOrders());
     const vehicle = selectedVehicle();
 
@@ -539,6 +942,13 @@ function startRoute() {
 
 function cancelOrder(id) {
     if (!confirm('Cancel delivery of ' + id + '? The order goes back to the list of available orders.')) return;
+    if (backend) {
+        backendAction('cancel.php', { order_id: dbIdOf(id) }, function (result) {
+            return id + ' was cancelled and returned to the queue.' +
+                (result.route_completed ? ' Route finished – you can plan a new one.' : '');
+        });
+        return;
+    }
     const order = pdpGetOrders().find(function (o) { return o.id === id; });
     // This attempt is cancelled; the order returns to the list for a new attempt
     updateOrder(id, { status: PDP_STATUS.INITIATED, courier: null, vehicle: null, attempt: order.attempt + 1,
@@ -576,7 +986,9 @@ function clearSignature() {
 }
 
 function openPod(id) {
-    const order = pdpGetOrders().find(function (o) { return o.id === id; });
+    const source = backend ? currentRoute() : pdpGetOrders();
+    const order = source.find(function (o) { return o.id === id; });
+    if (!order) return;
     podOrderId = id;
     document.getElementById('pod-order-info').textContent = order.id + ' · ' + order.recipient + ' · ' + order.address;
     clearSignature();
@@ -657,6 +1069,15 @@ function submitPod() {
     }
 
     const id = podOrderId;
+    if (backend) {
+        closePod();
+        backendAction('complete.php', { order_id: dbIdOf(id), pod_type: pod.type, pod_file: pod.fileName || null },
+            function (result) {
+                return id + ' completed with ' + pod.type.toLowerCase() + ' proof.' +
+                    (result.route_completed ? ' Route finished – you can plan a new one.' : '');
+            });
+        return;
+    }
     updateOrder(id, { status: PDP_STATUS.COMPLETED, completedAt: pdpNow(), pod: pod });
     closePod();
 
@@ -683,6 +1104,8 @@ document.addEventListener('keydown', function (e) {
 
 const vehicleForm = document.getElementById('vehicle-form');
 const vfError = document.getElementById('vf-error');
+// Registering vehicles is not connected to the database yet (not part of WP2)
+const VEHICLE_FORM_OFFLINE = 'Vehicle registration is not connected to the database yet';
 let renewPlate = null;   // null = registering a new vehicle, else the plate being renewed
 
 function documentText(label, dateString) {
@@ -723,7 +1146,7 @@ function renderMyVehicles(route, started) {
                 </div>
                 <div class="order-row-actions">
                     <button type="button" class="btn-secondary" data-vehicle-action="renew" data-plate="${escapeHtml(v.plate)}"
-                        ${inUse ? 'disabled title="Finish your current route first"' : ''}>Renew documents</button>
+                        ${backend ? 'disabled title="' + VEHICLE_FORM_OFFLINE + '"' : (inUse ? 'disabled title="Finish your current route first"' : '')}>Renew documents</button>
                 </div>
             </div>`;
     }).join('');
@@ -819,6 +1242,7 @@ document.getElementById('my-vehicles-list').addEventListener('click', function (
 
 // Staff approves vehicles on 5_staff.html: refresh when that happens in another tab
 window.addEventListener('storage', function (e) {
+    if (backend) return;   // backend mode: the data is in the database, not in this browser
     if (e.key === 'pdpVehicles' || e.key === 'pdpOrders') render();
 });
 
@@ -837,9 +1261,29 @@ document.querySelector('.courier-section').addEventListener('click', function (e
 });
 
 vehicleSelect.addEventListener('change', function () {
+    if (backend) {
+        // The backend checks that a planned route still fits the new vehicle type
+        const vehicle = myVehicles().find(function (v) { return v.plate === vehicleSelect.value; });
+        if (vehicle) backendAction('vehicle.php', { vehicle_id: vehicle.dbId }, vehicle.plate + ' is now your active vehicle.');
+        return;
+    }
     localStorage.setItem('pdpCourierVehicle', vehicleSelect.value);
     renderLoad(routeOrders(pdpGetOrders()));
+    renderPoolSelection(availableOrders(pdpGetOrders()), false);
 });
+
+// WP2: tick / untick orders to pool them together
+document.getElementById('available-list').addEventListener('change', function (e) {
+    const box = e.target.closest('input[data-select]');
+    if (!box) return;
+    if (box.checked) selectedIds.add(box.dataset.select);
+    else selectedIds.delete(box.dataset.select);
+    const available = backend ? backend.available.map(fromDbOrder) : availableOrders(pdpGetOrders());
+    const started = backend ? !!backend.route && backend.route.status === 'In Progress'
+        : routeOrders(pdpGetOrders()).some(function (o) { return o.status === PDP_STATUS.IN_PROGRESS; });
+    renderPoolSelection(available, started);
+});
+document.getElementById('btn-add-selected').addEventListener('click', addSelectedToRoute);
 
 document.getElementById('btn-start-route').addEventListener('click', startRoute);
 
@@ -850,4 +1294,46 @@ document.getElementById('btn-reset').addEventListener('click', function () {
     }
 });
 
-render();
+// WP3 -> WP2: an order accepted in "Delivery proposals" (dispatch.js) is now this courier's and can be
+// pooled, so reload the route data from the database.
+document.addEventListener('pdp:order-accepted', function () {
+    if (!backend || busy) return;
+    loadBackendState().then(render).catch(function () { /* keep the last state */ });
+});
+
+// Start: use the PHP backend when the page is served by the server, else the browser prototype
+function showDataMode(text) {
+    const note = document.getElementById('data-mode');
+    note.textContent = text;
+    note.hidden = false;
+}
+
+function init() {
+    if (!/^https?:$/.test(location.protocol)) {
+        showDataMode('Prototype mode: data is kept in this browser. Open the site through the PHP server (MAMP) to use the database.');
+        render();
+        return;
+    }
+    loadBackendState()
+        .then(function () {
+            showDataMode('Route data comes from the database. Weight and volume are checked by the server.');
+            const register = document.getElementById('btn-new-vehicle');
+            register.disabled = true;
+            register.title = VEHICLE_FORM_OFFLINE;
+            document.getElementById('btn-reset').hidden = true;   // resets browser data only
+            document.querySelector('.map-legend').innerHTML =
+                '<span class="legend-dot legend-depot"></span> Depot (FEUP)' +
+                '<span class="legend-dot legend-stop"></span> Pickup' +
+                '<span class="legend-dot legend-dropoff"></span> Drop-off' +
+                '<span class="legend-dot legend-done"></span> Delivered';
+            render();
+        })
+        .catch(function (error) {
+            console.warn('Route API not reachable, using the browser prototype', error);
+            backend = null;
+            showDataMode('Prototype mode: the route API could not be reached, so data is kept in this browser.');
+            render();
+        });
+}
+
+init();

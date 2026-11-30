@@ -113,9 +113,42 @@ so the login session cookie works:
 - **XAMPP:** place the repository in `htdocs/` and open `http://localhost/<repo-folder>/frontend/html/`
 - **or** from the repository root: `php -S localhost:8000` and open `http://localhost:8000/frontend/html/`
 
-Import [`../database/schema.sql`](../database/schema.sql) in phpMyAdmin first.
+Import the database scripts in phpMyAdmin in this order (each one builds on the previous):
+
+1. [`../database/schema.sql`](../database/schema.sql) – tables and sample data (recreates the `cms` database)
+2. [`../database/wp1_payments.sql`](../database/wp1_payments.sql) – prices and payments (WP1)
+3. [`../database/wp2_routes.sql`](../database/wp2_routes.sql) – vehicle type capacities, route pooling sample data (WP2)
+
 All sample accounts in the database use the password `password`
 (e.g. `admin`, `staff`, `carla`, `miguel`).
+
+## WP2 – Route pooling (Sprint 2)
+
+The courier combines several orders into **one route** (1 route : N orders) on `3_courier.html`.
+
+```
+tick orders ──► "Add selected to route" ──► backend checks the TOTAL weight (kg) AND volume (m³)
+                                            of the whole route against the vehicle TYPE limits
+                                            (vehicle_type: Bike 40 kg/0.2 m³, Moto 25/0.1, Van 650/3.3, Truck 3500/20)
+                                              ├─ fits      → all ticked orders join the route ("Planned")
+                                              └─ too much  → none are added, the page shows why (HTTP 422)
+"Start route" ──► checked again (the vehicle may have changed) ──► route + orders "In Progress"
+deliver each order with e-POD ──► last one closes the route ("Completed")
+```
+
+- **Backend (3 tiers):** `backend/api/routes/*.php` (thin REST endpoints) → `services/RouteService.php`
+  (rules) → `repositories/RouteRepository.php` (all SQL, PDO prepared statements).
+- **One active route per courier**, also enforced by the database (unique key on `route`).
+- **Map:** the backend returns the stops in order (pickup first, then the nearest next drop-off each time);
+  the page sends all of them to the **OSRM API** in one request and draws the road route with numbered
+  stops and the distance/time of every leg.
+- **Works with WP3:** orders the courier accepts under "Delivery proposals" become theirs ("Initiated") and
+  appear in "Available orders", ready to be pooled; the list reloads right after accepting.
+- **Try it** (after the SQL scripts): log in as `courier`, open the courier page through the PHP server,
+  finish order #5, switch to the moto `45-XY-90` and tick #9 + #10 (fits), then add #11 (refused on volume)
+  or #12 (refused on weight). With the van all four fit.
+- Opened without the PHP server (Live Server / file), the courier page falls back to the browser prototype.
+- Until login uses the server session, the page sends the demo user in the `X-Demo-User` header, like WP3.
 
 ## WP3 – Dispatch flow (Sprint 2)
 

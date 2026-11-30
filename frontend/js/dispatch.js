@@ -153,6 +153,8 @@
                     setStatus('error', res.data.error);
                 } else if (action === 'accept') {
                     setStatus('success', 'Order #' + res.data.order_id + ' is yours. It is now "Initiated" in the database.');
+                    // WP2: courier.js reloads "Available orders" so the order can be pooled into a route
+                    document.dispatchEvent(new CustomEvent('pdp:order-accepted', { detail: { orderId: res.data.order_id } }));
                 } else {
                     const n = res.data.next;
                     setStatus('info', 'Declined. ' + (n ? 'Order #' + n.order_id + ' was offered to ' + n.courier + '.'

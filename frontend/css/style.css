@@ -2627,3 +2627,134 @@ footer {
     .dispatch-offer-timer { text-align: left; }
 }
 
+
+/* =========================================
+   COURIER PAGE - WP2 route pooling (3_courier.html)
+   ========================================= */
+.data-mode {
+    margin-top: 6px;
+    font-size: 13px;
+}
+
+/* Tick several orders, then pool them in one step */
+.pool-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+
+.pool-toolbar .field-hint {
+    margin: 0;
+    flex: 1 1 220px;
+}
+
+.pool-toolbar .pool-over {
+    color: #b91c1c;
+    font-weight: 600;
+}
+
+.pool-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #334155;
+    cursor: pointer;
+}
+
+.pool-check input {
+    width: 18px;
+    height: 18px;
+    accent-color: #0284c7;
+    cursor: pointer;
+}
+
+.pool-check input:disabled,
+.pool-check input:disabled + * {
+    cursor: not-allowed;
+}
+
+/* Numbered stops on the map: dark = pickup, blue = drop-off */
+.stop-marker span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 2px solid #ffffff;
+    border-radius: 50%;
+    box-shadow: 0 1px 4px rgba(16, 25, 35, 0.4);
+    color: #ffffff;
+    font-family: 'Inter', sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.stop-pickup span { background-color: #101923; }
+.legend-dropoff { background-color: #0284c7; }
+.stop-dropoff span { background-color: #0284c7; }
+
+/* Stop-by-stop list under the map, with distance and time of each leg */
+.route-legs {
+    list-style: none;
+    margin: 14px 0 0;
+    padding: 0;
+    border-top: 1px solid #dbe4ee;
+}
+
+.route-leg {
+    display: grid;
+    grid-template-columns: 28px 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 0;
+    border-bottom: 1px solid #f1f5f9;
+    font-size: 14px;
+}
+
+.route-leg-number {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background-color: #0284c7;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.route-leg-pickup .route-leg-number { background-color: #101923; }
+
+.route-leg-meta {
+    color: #64748b;
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+/* While a request runs, show that the page is working */
+body.is-busy .courier-section {
+    cursor: progress;
+}
+
+body.is-busy .courier-section button {
+    pointer-events: none;
+    opacity: 0.6;
+}
+
+@media (max-width: 500px) {
+    .pool-toolbar .btn-primary {
+        width: 100%;
+    }
+    .route-leg {
+        grid-template-columns: 28px 1fr;
+    }
+    .route-leg-meta {
+        grid-column: 2;
+    }
+}

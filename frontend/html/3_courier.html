@@ -40,6 +40,8 @@
                 <p class="team-label">COURIER</p>
                 <h2 class="team-heading">Navigation Cockpit</h2>
                 <p class="course-sub">Logged in as <strong id="courier-name">Constantino Courier</strong></p>
+                <!-- WP2: says whether route data comes from the database (PHP API) or the browser prototype -->
+                <p class="course-sub data-mode" id="data-mode" hidden></p>
             </div>
         </section>
 
@@ -98,10 +100,18 @@
 
                         <div class="load-box">
                             <div class="load-text">
-                                <span>Route load</span>
+                                <span>Route weight</span>
                                 <span id="load-label">0 / 0 kg</span>
                             </div>
                             <div class="load-bar"><div class="load-fill" id="load-fill"></div></div>
+                        </div>
+                        <!-- WP2: volume counts as well as weight (limits of the vehicle type) -->
+                        <div class="load-box">
+                            <div class="load-text">
+                                <span>Route volume</span>
+                                <span id="volume-label">0 / 0 m³</span>
+                            </div>
+                            <div class="load-bar"><div class="load-fill" id="volume-fill"></div></div>
                         </div>
                     </section>
 
@@ -184,6 +194,12 @@
                     <!-- Available orders -->
                     <section class="panel">
                         <h3 class="panel-title">Available orders</h3>
+                        <!-- WP2: tick several orders and pool them into the route in one step
+                             (orders you accepted under "Delivery proposals" appear here too) -->
+                        <div class="pool-toolbar">
+                            <p class="field-hint" id="pool-selection" aria-live="polite">Tick orders to combine them into one route.</p>
+                            <button type="button" class="btn-primary" id="btn-add-selected" disabled>Add selected to route</button>
+                        </div>
                         <div id="available-list" class="order-list"></div>
                     </section>
                 </div>
@@ -200,6 +216,8 @@
                         <span class="legend-dot legend-stop"></span> Stop
                         <span class="legend-dot legend-done"></span> Delivered
                     </p>
+                    <!-- WP2: step-by-step order of the stops, with distance and time per leg (from OSRM) -->
+                    <ol class="route-legs" id="route-legs" hidden></ol>
                 </section>
             </div>
 
