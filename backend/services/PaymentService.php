@@ -5,6 +5,7 @@
 require_once __DIR__ . '/../repositories/Database.php';
 require_once __DIR__ . '/../repositories/OrderRepository.php';
 require_once __DIR__ . '/../repositories/PaymentRepository.php';
+require_once __DIR__ . '/DispatchService.php';   // WP3: a paid order is offered to the nearest courier
 
 /** Business error with the HTTP code the API should answer with. */
 class PaymentException extends RuntimeException
@@ -27,11 +28,16 @@ class PaymentService
 
     private OrderRepository $orders;
     private PaymentRepository $payments;
+    private DispatchService $dispatch;
 
-    public function __construct(?OrderRepository $orders = null, ?PaymentRepository $payments = null)
-    {
+    public function __construct(
+        ?OrderRepository $orders = null,
+        ?PaymentRepository $payments = null,
+        ?DispatchService $dispatch = null
+    ) {
         $this->orders   = $orders   ?? new OrderRepository();
         $this->payments = $payments ?? new PaymentRepository();
+        $this->dispatch = $dispatch ?? new DispatchService();
     }
 
     /**
@@ -126,10 +132,26 @@ class PaymentService
         });
 
         if ($isNewlyPaid && $payment['type'] === self::TYPE_ORDER) {
-            // TODO(WP3): DispatchService::dispatch($orderId);  -> offer the order to the nearest courier
+            // WP3: offer the paid order to the nearest courier straight away.
+            // The payment is already saved, so a dispatch problem must not turn it into an error:
+            // the order stays 'Pending' and DispatchService::processQueue() retries on the next courier poll.
+            try {
+                $this->dispatch->dispatch($orderId);
+            } catch (Throwable $e) {
+                error_log("WP1 -> WP3 dispatch of order $orderId failed: " . $e->getMessage());
+            }
         }
 
         return true;
+    }
+
+    /**
+     * TEMPORARY until the backend login exists: map a client username to their user_id.
+     * TODO(login): remove and use $_SESSION['user_id'] only.
+     */
+    public function clientIdForUsername(string $username): ?int
+    {
+        return $this->orders->activeClientIdByUsername($username);
     }
 
     /** Order id a payment belongs to (so return.php can send the client back to the right order). */

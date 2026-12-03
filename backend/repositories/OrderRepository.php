@@ -39,6 +39,21 @@ class OrderRepository
     }
 
     /**
+     * user_id of an ACTIVE client with this username, or null.
+     * TEMPORARY until the backend login exists (same idea as WP3's activeCourierIdByUsername).
+     */
+    public function activeClientIdByUsername(string $username): ?int
+    {
+        $stmt = $this->db->prepare(
+            "SELECT u.user_id FROM user u JOIN client c ON c.user_id = u.user_id
+             WHERE u.username = :username AND u.account_status = 'active'"
+        );
+        $stmt->execute([':username' => $username]);
+        $id = $stmt->fetchColumn();
+        return $id === false ? null : (int) $id;
+    }
+
+    /**
      * Changes the status only if the order is still in $fromStatus.
      * Returns false if the order was already moved on (safe against double requests).
      */

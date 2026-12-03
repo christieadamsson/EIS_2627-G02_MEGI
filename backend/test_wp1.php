@@ -6,8 +6,15 @@ require_once __DIR__ . '/config/config.php';
 require_once __DIR__ . '/repositories/OrderRepository.php';
 
 session_start();
-$clientId = (int) ($_SESSION['user_id'] ?? 1);   // TODO: real auth
-$orders   = (new OrderRepository())->findByClient($clientId);
+// TODO(login): demo user like WP2/WP3 - ?as=<client username>, default "client" (Carla)
+$asUser   = is_string($_GET['as'] ?? null) && $_GET['as'] !== '' ? $_GET['as'] : 'client';
+$repo     = new OrderRepository();
+$clientId = $repo->activeClientIdByUsername($asUser);
+if ($clientId === null) {
+    http_response_code(404);
+    exit('No active client with username ' . htmlspecialchars($asUser));
+}
+$orders   = $repo->findByClient($clientId);
 ?>
 <!doctype html>
 <html lang="en">
@@ -22,7 +29,7 @@ $orders   = (new OrderRepository())->findByClient($clientId);
 </style>
 </head>
 <body>
-<h1>WP1 payment test (client <?= $clientId ?>)</h1>
+<h1>WP1 payment test (<?= htmlspecialchars($asUser) ?>, user <?= $clientId ?>)</h1>
 <table>
   <tr><th>Order</th><th>Product</th><th>Price</th><th>Status</th><th></th></tr>
   <?php foreach ($orders as $o): ?>
@@ -45,7 +52,7 @@ async function pay(orderId) {
   try {
     const res  = await fetch('api/payments/create.php', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Demo-User': <?= json_encode($asUser) ?> },
       body: JSON.stringify({ order_id: orderId })
     });
     const data = await res.json();
