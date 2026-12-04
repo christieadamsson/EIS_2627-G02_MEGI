@@ -1,6 +1,8 @@
 -- =========================================================
 -- WP3 – Dynamic Dispatch Queue & Proximity Allocation: the SQL behind it
--- Run AFTER schema.sql (phpMyAdmin -> cms -> SQL tab). Uses the sample data.
+-- Run AFTER schema.sql, wp1_payments.sql and wp2_routes.sql (phpMyAdmin -> cms -> SQL tab).
+-- Capacity comes from the vehicle TYPE (vehicle_type.max_weight_kg / max_vol_m3, added by
+-- wp2_routes.sql), so dispatch (WP3) and route pooling (WP2) use the same limits.
 --
 -- These are the queries DispatchRepository.php will run with PDO. Here they use
 -- @variables so they can be tried by hand; in PHP each @variable becomes a "?"
@@ -30,20 +32,21 @@ JOIN user u ON u.user_id = d.courier_id;
 
 
 -- ---------------------------------------------------------
--- 3. Free capacity per courier: active vehicle minus what they already carry
+-- 3. Free capacity per courier: active vehicle's TYPE limit minus what they already carry
 --    (orders that are Initiated or In Progress)
 -- ---------------------------------------------------------
-SELECT u.name, v.license_plate, v.max_weight_kg, v.max_vol_m3,
+SELECT u.name, v.license_plate, t.type_name, t.max_weight_kg, t.max_vol_m3,
        COALESCE(SUM(p.weight_kg), 0) AS load_kg,
        COALESCE(SUM(p.volume_m3), 0) AS load_m3,
-       v.max_weight_kg - COALESCE(SUM(p.weight_kg), 0) AS free_kg,
-       v.max_vol_m3    - COALESCE(SUM(p.volume_m3), 0) AS free_m3
+       t.max_weight_kg - COALESCE(SUM(p.weight_kg), 0) AS free_kg,
+       t.max_vol_m3    - COALESCE(SUM(p.volume_m3), 0) AS free_m3
 FROM courier c
-JOIN user u    ON u.user_id = c.user_id
-JOIN vehicle v ON v.vehicle_id = c.active_vehicle_id
+JOIN user u         ON u.user_id = c.user_id
+JOIN vehicle v      ON v.vehicle_id = c.active_vehicle_id
+JOIN vehicle_type t ON t.type_id = v.type_id
 LEFT JOIN orders o  ON o.courier_id = c.user_id AND o.status IN ('Initiated', 'In Progress')
 LEFT JOIN product p ON p.product_id = o.product_id
-GROUP BY c.user_id, u.name, v.license_plate, v.max_weight_kg, v.max_vol_m3;
+GROUP BY c.user_id, u.name, v.license_plate, t.type_name, t.max_weight_kg, t.max_vol_m3;
 
 
 -- ---------------------------------------------------------
@@ -68,15 +71,16 @@ JOIN vehicle v  ON v.vehicle_id = c.active_vehicle_id
                AND v.approval_status = 'Approved'
                AND v.insurance_expiry_date  >= CURDATE()
                AND v.inspection_expiry_date >= CURDATE()
+JOIN vehicle_type t ON t.type_id = v.type_id
 LEFT JOIN courier_last_dropoff d ON d.courier_id = c.user_id
 WHERE o.order_id = @order_id
   AND o.status = 'Pending'
   AND o.courier_id IS NULL
   -- capacity: current load + this order must fit (weight AND volume)
   AND (SELECT COALESCE(SUM(p2.weight_kg), 0) FROM orders o2 JOIN product p2 ON p2.product_id = o2.product_id
-       WHERE o2.courier_id = c.user_id AND o2.status IN ('Initiated', 'In Progress')) + p.weight_kg <= v.max_weight_kg
+       WHERE o2.courier_id = c.user_id AND o2.status IN ('Initiated', 'In Progress')) + p.weight_kg <= t.max_weight_kg
   AND (SELECT COALESCE(SUM(p2.volume_m3), 0) FROM orders o2 JOIN product p2 ON p2.product_id = o2.product_id
-       WHERE o2.courier_id = c.user_id AND o2.status IN ('Initiated', 'In Progress')) + p.volume_m3 <= v.max_vol_m3
+       WHERE o2.courier_id = c.user_id AND o2.status IN ('Initiated', 'In Progress')) + p.volume_m3 <= t.max_vol_m3
   -- one proposal at a time per courier
   AND NOT EXISTS (SELECT 1 FROM dispatch_offer x WHERE x.courier_id = c.user_id AND x.status = 'Offered')
   -- do not ask the same courier twice for this order

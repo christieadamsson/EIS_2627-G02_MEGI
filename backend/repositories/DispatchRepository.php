@@ -2,6 +2,8 @@
 // DAL - SQL for WP3 (Dynamic Dispatch Queue & Proximity Allocation).
 // Every query is a prepared statement (PDO placeholders), never string-built SQL.
 // The same queries can be tried by hand in database/wp3_queries.sql.
+// Capacity comes from the vehicle TYPE (vehicle_type.max_weight_kg / max_vol_m3, added by
+// database/wp2_routes.sql) – the same limits WP2 uses for route pooling, as the spec says.
 require_once __DIR__ . '/Database.php';
 
 class DispatchRepository
@@ -81,15 +83,16 @@ class DispatchRepository
                            AND v.approval_status = 'Approved'
                            AND v.insurance_expiry_date  >= CURDATE()
                            AND v.inspection_expiry_date >= CURDATE()
+             JOIN vehicle_type t ON t.type_id = v.type_id
              LEFT JOIN courier_last_dropoff d ON d.courier_id = c.user_id
              WHERE o.order_id = :order
                AND o.status = 'Pending' AND o.courier_id IS NULL
                AND (SELECT COALESCE(SUM(p2.weight_kg), 0) FROM orders o2
                     JOIN product p2 ON p2.product_id = o2.product_id
-                    WHERE o2.courier_id = c.user_id AND o2.status IN (" . self::LOADED . ")) + p.weight_kg <= v.max_weight_kg
+                    WHERE o2.courier_id = c.user_id AND o2.status IN (" . self::LOADED . ")) + p.weight_kg <= t.max_weight_kg
                AND (SELECT COALESCE(SUM(p2.volume_m3), 0) FROM orders o2
                     JOIN product p2 ON p2.product_id = o2.product_id
-                    WHERE o2.courier_id = c.user_id AND o2.status IN (" . self::LOADED . ")) + p.volume_m3 <= v.max_vol_m3
+                    WHERE o2.courier_id = c.user_id AND o2.status IN (" . self::LOADED . ")) + p.volume_m3 <= t.max_vol_m3
                AND NOT EXISTS (SELECT 1 FROM dispatch_offer x WHERE x.courier_id = c.user_id AND x.status = 'Offered')
                AND NOT EXISTS (SELECT 1 FROM dispatch_offer x WHERE x.courier_id = c.user_id AND x.order_id = o.order_id)
              ORDER BY distance_km, c.user_id
@@ -105,22 +108,23 @@ class DispatchRepository
     }
 
     /**
-     * Does this order still fit in the courier's active vehicle (weight AND volume)?
-     * Checked again when the courier accepts. WP2 (route pooling) can reuse it.
+     * Does this order still fit in the courier's active vehicle TYPE (weight AND volume)?
+     * Checked again when the courier accepts. Same limits as WP2's route pooling.
      */
     public function courierCanCarry(int $courierId, int $orderId): bool
     {
         $stmt = $this->db->prepare(
             "SELECT
                 (SELECT COALESCE(SUM(p2.weight_kg), 0) FROM orders o2 JOIN product p2 ON p2.product_id = o2.product_id
-                 WHERE o2.courier_id = c.user_id AND o2.status IN (" . self::LOADED . ")) + p.weight_kg <= v.max_weight_kg
+                 WHERE o2.courier_id = c.user_id AND o2.status IN (" . self::LOADED . ")) + p.weight_kg <= t.max_weight_kg
              AND
                 (SELECT COALESCE(SUM(p2.volume_m3), 0) FROM orders o2 JOIN product p2 ON p2.product_id = o2.product_id
-                 WHERE o2.courier_id = c.user_id AND o2.status IN (" . self::LOADED . ")) + p.volume_m3 <= v.max_vol_m3
+                 WHERE o2.courier_id = c.user_id AND o2.status IN (" . self::LOADED . ")) + p.volume_m3 <= t.max_vol_m3
                 AS fits
              FROM courier c
-             JOIN vehicle v ON v.vehicle_id = c.active_vehicle_id
-             JOIN orders o  ON o.order_id = :order
+             JOIN vehicle v      ON v.vehicle_id = c.active_vehicle_id
+             JOIN vehicle_type t ON t.type_id = v.type_id
+             JOIN orders o       ON o.order_id = :order
              JOIN product p ON p.product_id = o.product_id
              WHERE c.user_id = :courier"
         );
@@ -151,22 +155,25 @@ class DispatchRepository
         return $stmt->rowCount() === 1 ? (int) $this->db->lastInsertId() : null;
     }
 
-    /** The courier's open offer with everything the courier page shows, or null. */
+    /** The courier's open offer with everything the courier page shows (incl. where the courier is), or null. */
     public function findOpenOfferForCourier(int $courierId): ?array
     {
         $stmt = $this->db->prepare(
             "SELECT f.offer_id, f.order_id, f.distance_km,
                     GREATEST(TIMESTAMPDIFF(SECOND, NOW(), f.expires_at), 0) AS seconds_left,
                     p.description, p.category, p.weight_kg, p.volume_m3,
-                    o.origin_lat, o.origin_lon, o.dest_lat, o.dest_lon
+                    o.origin_lat, o.origin_lon, o.dest_lat, o.dest_lon,
+                    COALESCE(d.lat, :lat) AS courier_lat, COALESCE(d.lon, :lon) AS courier_lon,
+                    d.courier_id IS NULL AS courier_at_depot
              FROM dispatch_offer f
              JOIN orders o  ON o.order_id = f.order_id
              JOIN product p ON p.product_id = o.product_id
+             LEFT JOIN courier_last_dropoff d ON d.courier_id = f.courier_id
              WHERE f.courier_id = :courier AND f.status = 'Offered' AND f.expires_at >= NOW()
              ORDER BY f.offered_at DESC
              LIMIT 1"
         );
-        $stmt->execute([':courier' => $courierId]);
+        $stmt->execute([':courier' => $courierId, ':lat' => self::DEPOT_LAT, ':lon' => self::DEPOT_LON]);
         $row = $stmt->fetch();
         return $row ?: null;
     }

@@ -101,6 +101,12 @@ class DispatchService
             ],
             'pickup'       => ['lat' => (float) $offer['origin_lat'], 'lon' => (float) $offer['origin_lon']],
             'dropoff'      => ['lat' => (float) $offer['dest_lat'],   'lon' => (float) $offer['dest_lon']],
+            // Where dispatch measured the distance from: the courier's last drop-off (or the depot)
+            'courier_location' => [
+                'lat'    => (float) $offer['courier_lat'],
+                'lon'    => (float) $offer['courier_lon'],
+                'source' => (int) $offer['courier_at_depot'] ? 'depot' : 'last drop-off',
+            ],
         ];
     }
 

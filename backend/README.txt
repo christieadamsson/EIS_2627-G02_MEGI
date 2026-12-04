@@ -21,3 +21,16 @@ WP2 - Route pooling (api/routes/, all answer JSON {success, data | error})
   POST vehicle.php    {"vehicle_id": 2}       change the active vehicle (planned route must still fit)
   Rules: services/RouteService.php   SQL: repositories/RouteRepository.php   DB: database/wp2_routes.sql
   Who: session user_id, or (until login is wired) header X-Demo-User: <username>, like WP3 dispatch.
+
+WP3 - Dispatch queue & proximity allocation (api/dispatch/, all answer JSON {success, ... | error})
+  GET  offer.php      my current proposal: {offer_id, order_id, seconds_left, window: 60, distance_km, product, pickup, dropoff, courier_location} or null
+  POST accept.php     {"offer_id": 3}   order becomes mine ('Initiated') – one transaction, capacity checked again
+  POST decline.php    {"offer_id": 3}   order goes straight to the next-nearest courier with room
+  GET  board.php      every open order: Waiting / Offered (courier, seconds_left) / Accepted / On the road
+  Every request first expires offers older than 60 s and offers waiting paid orders (no cron on MAMP).
+  Nearest = Haversine distance from the courier's last drop-off (view courier_last_dropoff), FEUP depot if none.
+  Capacity = vehicle TYPE limits (vehicle_type, from wp2_routes.sql) – the same as WP2.
+  WP1 calls DispatchService::dispatch() right after a payment; processQueue() is the safety net.
+  Rules: services/DispatchService.php   SQL: repositories/DispatchRepository.php   DB: dispatch_offer (schema.sql)
+  Try the SQL by hand: database/wp3_queries.sql
+  Who: session user_id, or (until login is wired) header X-Demo-User: <username>. TODO(login).

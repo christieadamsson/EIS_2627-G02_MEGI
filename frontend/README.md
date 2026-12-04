@@ -117,10 +117,12 @@ Import the database scripts in phpMyAdmin in this order (each one builds on the 
 
 1. [`../database/schema.sql`](../database/schema.sql) – tables and sample data (recreates the `cms` database)
 2. [`../database/wp1_payments.sql`](../database/wp1_payments.sql) – prices and payments (WP1)
-3. [`../database/wp2_routes.sql`](../database/wp2_routes.sql) – vehicle type capacities, route pooling sample data (WP2)
+3. [`../database/wp2_routes.sql`](../database/wp2_routes.sql) – vehicle type capacities, route pooling sample data (WP2).
+   **WP3 dispatch needs this step too:** it checks capacity against the same vehicle type limits.
+4. Optional: [`../database/wp3_queries.sql`](../database/wp3_queries.sql) – the WP3 dispatch queries to try by hand (read-only, except expiring old offers)
 
-All sample accounts in the database use the password `password`
-(e.g. `admin`, `staff`, `carla`, `miguel`).
+The database accounts use the same logins as the demo table above
+(e.g. `courier` / `courier123`, `coraline` / `coraline123`, `admin` / `admin123`).
 
 ## WP2 – Route pooling (Sprint 2)
 

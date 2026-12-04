@@ -2758,3 +2758,76 @@ body.is-busy .courier-section button {
         grid-column: 2;
     }
 }
+
+/* WP3: small map inside the proposal card (dispatch.js drawOfferMap) */
+.dispatch-map-wrap {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 14px;
+    align-items: start;
+}
+
+.dispatch-map {
+    height: 220px;
+    border-radius: 10px;
+    border: 1px solid #bae6fd;
+    background-color: #e2e8f0;   /* while the tiles load */
+}
+
+.dispatch-map-legend {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    color: #334155;
+}
+
+.dispatch-map-legend li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.legend-pin,
+.dispatch-pin {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    font-family: 'Inter', sans-serif;
+    font-weight: 800;
+    color: #ffffff;
+    border: 2px solid #ffffff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.legend-pin {
+    flex: 0 0 auto;
+    width: 30px;
+    height: 30px;
+    font-size: 11px;
+}
+
+.dispatch-pin {
+    font-size: 11px;
+}
+
+.legend-you,     .dispatch-pin-you     { background-color: #0369a1; }
+.legend-pickup,  .dispatch-pin-pickup  { background-color: #15803d; }
+.legend-dropoff, .dispatch-pin-dropoff { background-color: #c2410c; }
+
+/* the "3.56 km" label on the dashed line */
+.leaflet-tooltip.dispatch-distance {
+    padding: 2px 6px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #0369a1;
+    border: 1px solid #bae6fd;
+}
+
+@media (max-width: 700px) {
+    .dispatch-map-wrap { grid-template-columns: 1fr; }
+}
+

@@ -8,6 +8,8 @@
 //  - countdown runs in the browser between two checks and is corrected on every check
 //  - Accept / Decline: POST accept.php / decline.php with {offer_id}
 //  - GET board.php -> who has what (Waiting / Offered to X – 42 s / Accepted / On the road)
+//  - a small Leaflet map in the proposal shows where the courier is (last drop-off),
+//    the pickup and the drop-off – the courier page's route map (WP2) is not touched
 // Needs data.js (pdpCurrentUser, pdpFormatDateTime).
 // =========================================
 (function () {
@@ -26,6 +28,7 @@
     let busy = false;          // an Accept/Decline request is running
     let pollTimer = null;
     let tickTimer = null;
+    let offerMap = null;       // the small Leaflet map inside the proposal card
 
     function escapeHtml(text) {
         const div = document.createElement('div');
@@ -57,6 +60,7 @@
     function backendMissing() {
         clearInterval(pollTimer);
         clearInterval(tickTimer);
+        removeOfferMap();
         offerBox.innerHTML = '';
         boardBody.innerHTML = '';
         setStatus('info', 'Live delivery proposals need the PHP backend. Open the site through MAMP ' +
@@ -65,7 +69,46 @@
 
     // ---------- the proposal card ----------
 
+    function removeOfferMap() {
+        if (offerMap) {
+            offerMap.remove();
+            offerMap = null;
+        }
+    }
+
+    // You -> pickup (dashed: the straight-line distance dispatch used) and pickup -> drop-off
+    function drawOfferMap() {
+        if (typeof L === 'undefined' || !offer || !document.getElementById('dispatch-map')) return;
+        const you = offer.courier_location ? [offer.courier_location.lat, offer.courier_location.lon] : null;
+        const pickup = [offer.pickup.lat, offer.pickup.lon];
+        const dropoff = [offer.dropoff.lat, offer.dropoff.lon];
+
+        offerMap = L.map('dispatch-map', { scrollWheelZoom: false, attributionControl: true });
+        pdpAddTileLayer(offerMap);
+
+        function pin(latlng, label, css, popup) {
+            return L.marker(latlng, {
+                icon: L.divIcon({ className: 'dispatch-pin ' + css, html: label, iconSize: [34, 34], iconAnchor: [17, 17] }),
+                title: popup
+            }).bindPopup(popup).addTo(offerMap);
+        }
+
+        const points = [pickup, dropoff];
+        if (you) {
+            points.push(you);
+            L.polyline([you, pickup], { color: '#0369a1', weight: 3, dashArray: '6 8' })
+                .bindTooltip(offer.distance_km.toFixed(2) + ' km', { permanent: true, direction: 'center', className: 'dispatch-distance' })
+                .addTo(offerMap);
+            pin(you, 'You', 'dispatch-pin-you', 'You are here (' + offer.courier_location.source + ')');
+        }
+        L.polyline([pickup, dropoff], { color: '#0f172a', weight: 3, opacity: 0.7 }).addTo(offerMap);
+        pin(pickup, 'P', 'dispatch-pin-pickup', 'Pickup');
+        pin(dropoff, 'D', 'dispatch-pin-dropoff', 'Drop-off');
+        offerMap.fitBounds(L.latLngBounds(points), { padding: [30, 30], maxZoom: 15 });
+    }
+
     function renderOffer() {
+        removeOfferMap();
         if (!offer) {
             offerBox.innerHTML = '<p class="empty-text">No proposal for you right now. New paid orders are offered to the nearest courier with room in their vehicle.</p>';
             return;
@@ -90,6 +133,15 @@
                     <span class="dispatch-seconds-label">seconds left</span>
                     <div class="dispatch-bar"><div class="dispatch-bar-fill" id="dispatch-bar-fill"></div></div>
                 </div>
+                <div class="dispatch-map-wrap">
+                    <div class="dispatch-map" id="dispatch-map" role="img"
+                         aria-label="Map: your location, the pickup and the drop-off of order ${escapeHtml(offer.order_id)}"></div>
+                    <ul class="dispatch-map-legend">
+                        <li><span class="legend-pin legend-you">You</span> your ${escapeHtml(offer.courier_location ? offer.courier_location.source : 'location')}</li>
+                        <li><span class="legend-pin legend-pickup">P</span> pickup · ${escapeHtml(offer.distance_km.toFixed(2))} km away (straight line, as dispatch measures it)</li>
+                        <li><span class="legend-pin legend-dropoff">D</span> drop-off</li>
+                    </ul>
+                </div>
                 <div class="dispatch-offer-actions">
                     <button type="button" class="btn-primary" id="dispatch-accept">Accept</button>
                     <button type="button" class="btn-danger" id="dispatch-decline">Decline</button>
@@ -97,6 +149,7 @@
             </article>`;
         document.getElementById('dispatch-accept').addEventListener('click', function () { respond('accept'); });
         document.getElementById('dispatch-decline').addEventListener('click', function () { respond('decline'); });
+        drawOfferMap();
         tick();
     }
 
