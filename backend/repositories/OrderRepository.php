@@ -24,18 +24,77 @@ class OrderRepository
         return $row ?: null;
     }
 
-    /** All orders of one client, newest first (used by the WP1 test page). */
+    /** All orders of one client, newest first, with product and courier (client page + WP1 test page). */
     public function findByClient(int $clientId): array
     {
         $stmt = $this->db->prepare(
-            'SELECT o.order_id, o.price, o.status, p.description
+            'SELECT o.order_id, o.price, o.status, o.attempt,
+                    o.origin_lat, o.origin_lon, o.dest_lat, o.dest_lon,
+                    o.created_at, o.accepted_at, o.picked_up_at, o.completed_at,
+                    p.description, p.category, p.weight_kg, p.volume_m3,
+                    u.name AS courier_name
              FROM orders o
              JOIN product p ON p.product_id = o.product_id
+             LEFT JOIN user u ON u.user_id = o.courier_id
              WHERE o.client_id = :client
              ORDER BY o.order_id DESC'
         );
         $stmt->execute([':client' => $clientId]);
         return $stmt->fetchAll();
+    }
+
+    /** Saves the parcel (product table) and returns its product_id. */
+    public function createProduct(int $clientId, string $description, string $category,
+                                  float $weightKg, float $volumeM3): int
+    {
+        $stmt = $this->db->prepare(
+            'INSERT INTO product (client_id, description, category, weight_kg, volume_m3)
+             VALUES (:client, :description, :category, :weight, :volume)'
+        );
+        $stmt->execute([
+            ':client'      => $clientId,
+            ':description' => $description,
+            ':category'    => $category,
+            ':weight'      => number_format($weightKg, 2, '.', ''),
+            ':volume'      => number_format($volumeM3, 4, '.', ''),
+        ]);
+        return (int) $this->db->lastInsertId();
+    }
+
+    /**
+     * Saves a new order in 'Awaiting Payment' (WP1: nobody sees it until it is paid)
+     * and returns its order_id.
+     */
+    public function createOrder(int $clientId, int $productId, float $originLat, float $originLon,
+                                float $destLat, float $destLon, float $price): int
+    {
+        $stmt = $this->db->prepare(
+            "INSERT INTO orders (client_id, product_id, origin_lat, origin_lon, dest_lat, dest_lon, price, status)
+             VALUES (:client, :product, :olat, :olon, :dlat, :dlon, :price, 'Awaiting Payment')"
+        );
+        $stmt->execute([
+            ':client'  => $clientId,
+            ':product' => $productId,
+            ':olat'    => number_format($originLat, 6, '.', ''),
+            ':olon'    => number_format($originLon, 6, '.', ''),
+            ':dlat'    => number_format($destLat, 6, '.', ''),
+            ':dlon'    => number_format($destLon, 6, '.', ''),
+            ':price'   => number_format($price, 2, '.', ''),
+        ]);
+        return (int) $this->db->lastInsertId();
+    }
+
+    /**
+     * The biggest weight and volume any vehicle type can carry (vehicle_type, from wp2_routes.sql).
+     * A parcel above this could never be dispatched, so it is refused when ordering.
+     */
+    public function largestVehicleCapacity(): ?array
+    {
+        $row = $this->db->query('SELECT MAX(max_weight_kg) AS kg, MAX(max_vol_m3) AS m3 FROM vehicle_type')->fetch();
+        if (!$row || $row['kg'] === null) {
+            return null;
+        }
+        return ['kg' => (float) $row['kg'], 'm3' => (float) $row['m3']];
     }
 
     /**
