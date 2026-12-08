@@ -13,6 +13,14 @@ USE cms;
 -- TODO(team): move this column into the orders table in schema.sql and delete this ALTER.
 ALTER TABLE orders ADD COLUMN price DECIMAL(10,2) NULL AFTER dest_lon;
 
+-- Who receives the parcel and where (the "New shipment" form on 2_client.html asks for both).
+-- NULL is allowed so the older seed inserts in schema.sql / wp2_routes.sql still work;
+-- demo_orders.sql fills them in for the sample orders, orders/create.php requires them.
+-- TODO(team): move these two columns into the orders table in schema.sql and delete this ALTER.
+ALTER TABLE orders
+    ADD COLUMN recipient_name   VARCHAR(100) NULL AFTER product_id,
+    ADD COLUMN delivery_address VARCHAR(200) NULL AFTER recipient_name;
+
 -- One row per payment attempt. An order can have several (a failed try, then a successful one).
 -- 'rto_adjustment' = extra fee paid by the client after re-weighting (WP4).
 CREATE TABLE payment (

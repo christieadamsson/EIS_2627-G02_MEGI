@@ -28,14 +28,20 @@ class OrderRepository
     public function findByClient(int $clientId): array
     {
         $stmt = $this->db->prepare(
-            'SELECT o.order_id, o.price, o.status, o.attempt,
+            'SELECT o.order_id, o.price, o.status, o.attempt, o.recipient_name, o.delivery_address,
                     o.origin_lat, o.origin_lon, o.dest_lat, o.dest_lon,
                     o.created_at, o.accepted_at, o.picked_up_at, o.completed_at,
                     p.description, p.category, p.weight_kg, p.volume_m3,
-                    u.name AS courier_name
+                    u.name AS courier_name,
+                    v.license_plate, v.model AS vehicle_model, vt.type_name AS vehicle_type,
+                    pod.pod_type
              FROM orders o
              JOIN product p ON p.product_id = o.product_id
              LEFT JOIN user u ON u.user_id = o.courier_id
+             LEFT JOIN route r ON r.route_id = o.route_id
+             LEFT JOIN vehicle v ON v.vehicle_id = r.vehicle_id
+             LEFT JOIN vehicle_type vt ON vt.type_id = v.type_id
+             LEFT JOIN proof_of_delivery pod ON pod.order_id = o.order_id
              WHERE o.client_id = :client
              ORDER BY o.order_id DESC'
         );
@@ -65,16 +71,19 @@ class OrderRepository
      * Saves a new order in 'Awaiting Payment' (WP1: nobody sees it until it is paid)
      * and returns its order_id.
      */
-    public function createOrder(int $clientId, int $productId, float $originLat, float $originLon,
-                                float $destLat, float $destLon, float $price): int
+    public function createOrder(int $clientId, int $productId, string $recipientName, string $deliveryAddress,
+                                float $originLat, float $originLon, float $destLat, float $destLon, float $price): int
     {
         $stmt = $this->db->prepare(
-            "INSERT INTO orders (client_id, product_id, origin_lat, origin_lon, dest_lat, dest_lon, price, status)
-             VALUES (:client, :product, :olat, :olon, :dlat, :dlon, :price, 'Awaiting Payment')"
+            "INSERT INTO orders (client_id, product_id, recipient_name, delivery_address,
+                                 origin_lat, origin_lon, dest_lat, dest_lon, price, status)
+             VALUES (:client, :product, :recipient, :address, :olat, :olon, :dlat, :dlon, :price, 'Awaiting Payment')"
         );
         $stmt->execute([
-            ':client'  => $clientId,
-            ':product' => $productId,
+            ':client'    => $clientId,
+            ':product'   => $productId,
+            ':recipient' => $recipientName,
+            ':address'   => $deliveryAddress,
             ':olat'    => number_format($originLat, 6, '.', ''),
             ':olon'    => number_format($originLon, 6, '.', ''),
             ':dlat'    => number_format($destLat, 6, '.', ''),

@@ -55,11 +55,21 @@ class OrderService
     /**
      * Creates a shipment for this client and returns the new order with its price breakdown.
      * $input (from the JSON body):
-     *   description, category, weight_kg, length_cm, width_cm, height_cm,
-     *   origin {lat, lon}, destination {lat, lon}
+     *   recipient_name, delivery_address, description, category,
+     *   weight_kg, length_cm, width_cm, height_cm, origin {lat, lon}, destination {lat, lon}
      */
     public function createOrder(int $clientId, array $input): array
     {
+        // Same minimum lengths as the form checks in client.js (2 and 5 characters)
+        $recipient = trim((string) ($input['recipient_name'] ?? ''));
+        if (mb_strlen($recipient) < 2 || mb_strlen($recipient) > 100) {
+            throw new OrderException('Enter the recipient name (2–100 characters)', 400, 'recipient_name');
+        }
+        $address = trim((string) ($input['delivery_address'] ?? ''));
+        if (mb_strlen($address) < 5 || mb_strlen($address) > 200) {
+            throw new OrderException('Enter the delivery address (5–200 characters)', 400, 'delivery_address');
+        }
+
         $description = trim((string) ($input['description'] ?? ''));
         if ($description === '' || mb_strlen($description) > 150) {
             throw new OrderException('Describe the parcel (1–150 characters)', 400, 'description');
@@ -99,10 +109,12 @@ class OrderService
 
         // Parcel + order together, or neither
         $orderId = Database::transaction(function () use (
-            $clientId, $description, $category, $weightKg, $storedVolume, $oLat, $oLon, $dLat, $dLon, $quote
+            $clientId, $recipient, $address, $description, $category, $weightKg, $storedVolume,
+            $oLat, $oLon, $dLat, $dLon, $quote
         ) {
             $productId = $this->orders->createProduct($clientId, $description, $category, $weightKg, $storedVolume);
-            return $this->orders->createOrder($clientId, $productId, $oLat, $oLon, $dLat, $dLon, $quote['total']);
+            return $this->orders->createOrder($clientId, $productId, $recipient, $address,
+                                              $oLat, $oLon, $dLat, $dLon, $quote['total']);
         });
 
         return [
@@ -123,6 +135,8 @@ class OrderService
                 'price'        => $o['price'] === null ? null : (float) $o['price'],
                 'can_pay'      => $o['status'] === 'Awaiting Payment' && $o['price'] !== null,   // WP1: show the Pay button
                 'attempt'      => (int) $o['attempt'],
+                'recipient'    => $o['recipient_name'],
+                'address'      => $o['delivery_address'],
                 'product'      => [
                     'description' => $o['description'],
                     'category'    => $o['category'],
@@ -132,6 +146,12 @@ class OrderService
                 'origin'       => ['lat' => (float) $o['origin_lat'], 'lon' => (float) $o['origin_lon']],
                 'destination'  => ['lat' => (float) $o['dest_lat'],   'lon' => (float) $o['dest_lon']],
                 'courier'      => $o['courier_name'],
+                'vehicle'      => $o['license_plate'] === null ? null : [
+                    'plate' => $o['license_plate'],
+                    'type'  => $o['vehicle_type'],
+                    'model' => $o['vehicle_model'],
+                ],
+                'pod_type'     => $o['pod_type'],
                 'created_at'   => $o['created_at'],
                 'accepted_at'  => $o['accepted_at'],
                 'picked_up_at' => $o['picked_up_at'],

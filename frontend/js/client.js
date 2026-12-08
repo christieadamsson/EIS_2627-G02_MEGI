@@ -1,13 +1,107 @@
 // =========================================
 // Client page (2_client.html)
-// Needs data.js (sample data + storage helpers) and Leaflet.
+// Needs data.js (helpers, price preview) and Leaflet.
+// Orders live in the database: the page talks to the PHP backend (backend/api/orders, backend/api/payments),
+// so it only works when the site is opened through MAMP (http://localhost:8888/...).
+//   - New shipment -> POST orders/create.php  (status 'Awaiting Payment', price calculated by the server)
+//   - Orders / Tracking -> GET orders/mine.php
+//   - Pay -> POST payments/create.php -> MockGateway -> return.php -> back here with ?paid=1&order=8 (WP1)
 // =========================================
 
 document.addEventListener('DOMContentLoaded', () => {
 
     // Only logged-in clients can use this page (data-require-role="client", checked in data.js)
     if (!pdpHasAccess(['client'])) return;
-    const CLIENT = pdpCurrentUser().name;
+    const ME = pdpCurrentUser();
+
+
+    // --- BACKEND (PHP REST API) ---
+    const API = '../../backend/api/';
+
+    // Every request says who the client is.
+    // TODO(login): remove the X-Demo-User header - PHP will use the session instead.
+    function api(path, options) {
+        const headers = { Accept: 'application/json', 'X-Demo-User': ME && ME.username ? ME.username : '' };
+        if (options && options.body) headers['Content-Type'] = 'application/json';
+        return fetch(API + path, Object.assign({ cache: 'no-store', credentials: 'same-origin' }, options, { headers: headers }))
+            .then(response => response.json().catch(() => {
+                throw new Error('The server did not answer. Open the site through MAMP (http://localhost:8888/...).');
+            }));
+    }
+
+    // Database order 8 <-> tracking number RR-1008
+    const toTrackingNumber = orderId => 'RR-' + (1000 + Number(orderId));
+    const fromTrackingNumber = number => Number(String(number).trim().toUpperCase().replace('RR-', '')) - 1000;
+
+    // Statuses from the database (WP1 adds the first two in front of the Sprint 1 ones)
+    const AWAITING_PAYMENT = 'Awaiting Payment';      // created, not paid: no courier can see it
+    const PAID_PENDING = 'Pending';                   // paid, offered to the nearest courier (WP3)
+    const ACTIVE_STATUSES = [AWAITING_PAYMENT, PAID_PENDING, PDP_STATUS.INITIATED, PDP_STATUS.IN_PROGRESS, 'RTO Hold'];
+
+    // MySQL "2026-12-08 10:12:00" -> "2026-12-08T10:12:00" (read as local time by every browser)
+    const isoTime = value => value ? String(value).replace(' ', 'T') : null;
+
+    // One order from orders/mine.php in the shape the Sprint 1 page uses
+    function fromDb(o) {
+        return {
+            id: toTrackingNumber(o.order_id),
+            orderId: o.order_id,
+            recipient: o.recipient || '—',
+            address: o.address || '',
+            originLat: o.origin.lat, originLng: o.origin.lon,
+            destLat: o.destination.lat, destLng: o.destination.lon,
+            product: {
+                description: o.product.description, category: o.product.category,
+                weightKg: o.product.weight_kg, volumeM3: o.product.volume_m3
+            },
+            status: o.status,
+            attempt: o.attempt,
+            canPay: o.can_pay,
+            price: o.price,
+            courier: o.courier,
+            vehicle: o.vehicle ? o.vehicle.plate : null,
+            vehicleInfo: o.vehicle,
+            createdAt: isoTime(o.created_at),
+            acceptedAt: isoTime(o.accepted_at),
+            pickedUpAt: isoTime(o.picked_up_at),
+            completedAt: isoTime(o.completed_at),
+            cancelledAt: null,
+            pod: o.pod_type ? { type: o.pod_type } : null
+        };
+    }
+
+    // The client's own orders, newest first (always fresh from the database)
+    function loadMyOrders() {
+        return api('orders/mine.php').then(data => {
+            if (!data.success) throw new Error(data.error || 'Your orders could not be loaded.');
+            return data.orders.map(fromDb);
+        });
+    }
+
+    function showMessage(element, type, text) {
+        element.className = 'form-msg ' + (type === 'error' ? 'msg-error' : 'msg-success');
+        element.textContent = text;
+        element.hidden = false;
+    }
+
+    // WP1: send the client to the MockGateway checkout for this order
+    function startPayment(orderId, button, messageElement) {
+        if (button) button.disabled = true;
+        showMessage(messageElement, 'success', 'Opening the secure payment page…');
+        api('payments/create.php', { method: 'POST', body: JSON.stringify({ order_id: orderId }) })
+            .then(data => {
+                if (!data.success) throw new Error(data.error || 'The payment could not be started.');
+                window.location.href = data.url;   // MockGateway sends the client back via return.php
+            })
+            .catch(error => {
+                showMessage(messageElement, 'error', error.message);
+                if (button) button.disabled = false;
+            });
+    }
+
+    function payButton(o) {
+        return `<button type="button" class="btn-pay" data-pay="${o.orderId}">Pay ${escapeHtml(pdpFormatEuro(o.price))}</button>`;
+    }
 
     // UI Elements
     const btnTracking = document.getElementById('tab-tracking-btn');
@@ -65,10 +159,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     btnTracking.addEventListener('click', showTrackingTab);
 
-    btnOrders.addEventListener('click', () => {
+    function showOrdersTab() {
         renderOrders();
         switchTab(btnOrders, viewOrders, 'ORDERS', 'Everything you have sent with PDP.');
-    });
+    }
+
+    btnOrders.addEventListener('click', showOrdersTab);
 
     btnShipment.addEventListener('click', () => {
         switchTab(btnShipment, viewShipment, 'NEW SHIPMENT', 'Register a product and place a new order.');
@@ -118,8 +214,8 @@ document.addEventListener('DOMContentLoaded', () => {
             timeValue = formatDuration(order.pickedUpAt, pdpNow());
         }
 
-        // Vehicle details come from the vehicle list (plate is set when the courier starts the route)
-        const vehicle = order.vehicle ? pdpGetVehicles().find(v => v.plate === order.vehicle) : null;
+        // Vehicle of the courier's route (from the database)
+        const vehicle = order.vehicleInfo || null;
         let vehicleValue = '—';
         let vehicleNote = order.courier ? 'Assigned when the courier starts the route' : 'Waiting for a courier';
         if (order.vehicle) {
@@ -139,7 +235,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const b = order.priceBreakdown;
             cards.splice(1, 0, { title: 'Price', value: pdpFormatEuro(order.price),
                 note: b ? 'base ' + pdpFormatEuro(b.feeBase) + ' + distance ' + pdpFormatEuro(b.distanceCharge) +
-                          ' + weight ' + pdpFormatEuro(b.weightCharge) : '' });
+                          ' + weight ' + pdpFormatEuro(b.weightCharge)
+                        : (order.status === AWAITING_PAYMENT ? 'not paid yet' : 'paid') });
         }
 
         return '<div class="tracking-stats">' + cards.map(c => `
@@ -161,9 +258,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (order.status === PDP_STATUS.IN_PROGRESS) current = 2;
         if (order.status === PDP_STATUS.COMPLETED) current = STEPS.length;   // all steps done
 
+        const headings = {
+            [AWAITING_PAYMENT]: 'AWAITING PAYMENT',
+            [PAID_PENDING]: 'PAID – FINDING A COURIER',
+            [PDP_STATUS.COMPLETED]: 'DELIVERED'
+        };
         heading.textContent = order.id + ' · ' + (order.status === PDP_STATUS.INITIATED
             ? (order.courier ? 'ACCEPTED BY COURIER' : 'ORDER RECEIVED')
-            : order.status === PDP_STATUS.COMPLETED ? 'DELIVERED' : order.status.toUpperCase());
+            : headings[order.status] || order.status.toUpperCase());
 
         timeline.innerHTML = STEPS.map((step, i) => {
             let cls = 'timeline-step';
@@ -176,7 +278,18 @@ document.addEventListener('DOMContentLoaded', () => {
             return `<li class="${cls}"${i === current ? ' aria-current="step"' : ''}>${step.label}${time}</li>`;
         }).join('');
 
-        let html = trackingStats(order) + `<p>To ${escapeHtml(order.recipient)} · ${escapeHtml(order.address)}</p>
+        let html = '';
+        // WP1: an unpaid order is invisible to couriers until it is paid
+        if (order.canPay) {
+            html += `<div class="pay-box">
+                <p>This order is waiting for payment. Couriers only see it after it is paid.</p>
+                ${payButton(order)}
+                <div class="form-msg" role="status" hidden></div>
+            </div>`;
+        } else if (order.status === PAID_PENDING) {
+            html += '<p>Paid – the order is being offered to the nearest courier.</p>';
+        }
+        html += trackingStats(order) + `<p>To ${escapeHtml(order.recipient)} · ${escapeHtml(order.address)}</p>
             <p>From ${order.originLat.toFixed(4)}, ${order.originLng.toFixed(4)} → To ${order.destLat.toFixed(4)}, ${order.destLng.toFixed(4)}</p>
             <p>${escapeHtml(order.product.description)} (${escapeHtml(order.product.category)}) · ${escapeHtml(order.product.weightKg)} kg</p>`;
         if (order.courier) html += `<p>Courier: ${escapeHtml(order.courier)}${order.vehicle ? ' · Vehicle ' + escapeHtml(order.vehicle) : ''}</p>`;
@@ -206,16 +319,29 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('tracking-result').hidden = true;
             return;
         }
-        // A client can only track their own parcels
-        const order = pdpFindClientOrder(number, CLIENT);
-        if (!order) {
+        // A client can only track their own parcels (orders/mine.php only returns those)
+        const orderId = fromTrackingNumber(number);
+        loadMyOrders().then(orders => {
+            const order = orders.find(o => o.orderId === orderId);
+            if (!order) {
+                trackingInput.classList.add('input-error');
+                trackingError.textContent = 'No parcel ' + number.toUpperCase() + ' found in your orders.';
+                document.getElementById('tracking-result').hidden = true;
+                return;
+            }
+            renderTracking(order);
+        }).catch(error => {
             trackingInput.classList.add('input-error');
-            trackingError.textContent = 'No parcel ' + number.toUpperCase() + ' found in your orders.';
-            document.getElementById('tracking-result').hidden = true;
-            return;
-        }
-        renderTracking(order);
+            trackingError.textContent = error.message;
+        });
     }
+
+    // Pay button in the tracking details
+    document.getElementById('tracking-details').addEventListener('click', event => {
+        const button = event.target.closest('.btn-pay');
+        if (!button) return;
+        startPayment(Number(button.dataset.pay), button, button.parentElement.querySelector('.form-msg'));
+    });
 
     trackingForm.addEventListener('submit', event => {
         event.preventDefault();
@@ -230,9 +356,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // --- ORDERS (active + history) ---
     function badgeClass(status) {
+        if (status === AWAITING_PAYMENT) return 'st-awaiting';
+        if (status === PAID_PENDING) return 'st-pending';
         if (status === PDP_STATUS.IN_PROGRESS) return 'st-progress';
         if (status === PDP_STATUS.COMPLETED) return 'st-completed';
-        if (status === PDP_STATUS.CANCELLED) return 'st-cancelled';
+        if (status === PDP_STATUS.CANCELLED || status === 'Returned' || status === 'RTO Hold') return 'st-cancelled';
         return '';
     }
 
@@ -255,36 +383,47 @@ document.addEventListener('DOMContentLoaded', () => {
                     ${typeof o.price === 'number' ? `<span class="order-price">Price ${escapeHtml(pdpFormatEuro(o.price))}</span>` : ''}
                     <span class="status-badge-inline ${badgeClass(o.status)}">${escapeHtml(o.status)}</span>
                 </div>
-                <button type="button" class="btn-view-status" data-id="${escapeHtml(o.id)}">View status</button>
+                <div class="order-actions">
+                    ${o.canPay ? payButton(o) : ''}
+                    <button type="button" class="btn-view-status" data-id="${escapeHtml(o.id)}">View status</button>
+                </div>
             </div>`;
     }
 
-    function renderOrders() {
-        const orders = pdpGetOrders();
-        // Newest orders first
-        const mine = orders.filter(o => o.client === CLIENT)
-            .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-        const active = mine.filter(o => o.status === PDP_STATUS.INITIATED || o.status === PDP_STATUS.IN_PROGRESS);
-        const history = mine.filter(o => o.status === PDP_STATUS.COMPLETED || o.status === PDP_STATUS.CANCELLED);
+    const ordersMsg = document.getElementById('orders-msg');
 
-        document.getElementById('client-system-order-count').textContent = orders.length;
-        document.getElementById('active-orders').innerHTML = active.length
-            ? active.map(orderCard).join('') : '<p class="empty-text">No active orders.</p>';
-        document.getElementById('history-orders').innerHTML = history.length
-            ? history.map(orderCard).join('') : '<p class="empty-text">No completed orders yet.</p>';
+    function renderOrders() {
+        const activeBox = document.getElementById('active-orders');
+        const historyBox = document.getElementById('history-orders');
+        if (!activeBox.children.length) activeBox.innerHTML = '<p class="empty-text">Loading your orders…</p>';
+
+        loadMyOrders().then(mine => {
+            const active = mine.filter(o => ACTIVE_STATUSES.includes(o.status));
+            const history = mine.filter(o => !ACTIVE_STATUSES.includes(o.status));
+
+            document.getElementById('client-system-order-count').textContent = mine.length;
+            activeBox.innerHTML = active.length
+                ? active.map(orderCard).join('') : '<p class="empty-text">No active orders.</p>';
+            historyBox.innerHTML = history.length
+                ? history.map(orderCard).join('') : '<p class="empty-text">No completed orders yet.</p>';
+        }).catch(error => {
+            activeBox.innerHTML = `<p class="empty-text">${escapeHtml(error.message)}</p>`;
+            historyBox.innerHTML = '';
+        });
     }
 
-    // "View status" opens the tracking tab for that order
+    // "View status" opens the tracking tab for that order, "Pay" starts the payment (WP1)
     viewOrders.addEventListener('click', event => {
+        const pay = event.target.closest('.btn-pay');
+        if (pay) {
+            startPayment(Number(pay.dataset.pay), pay, ordersMsg);
+            return;
+        }
         const button = event.target.closest('.btn-view-status');
         if (!button) return;
         trackingInput.value = button.dataset.id;
         showTrackingTab();
         track(button.dataset.id);
-    });
-
-    window.addEventListener('storage', event => {
-        if (event.key === 'pdpOrders') renderOrders();
     });
 
     // --- MAP LOGIC ---
@@ -604,10 +743,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function showShipmentMessage(type, text) {
-        shipmentMsg.className = 'form-msg ' + (type === 'error' ? 'msg-error' : 'msg-success');
-        shipmentMsg.textContent = text;
-        shipmentMsg.hidden = false;
+        showMessage(shipmentMsg, type, text);
     }
+
+    // Field names of orders/create.php -> input ids on this page (to show a server error at the right field)
+    const API_FIELDS = {
+        recipient_name: 'recipient-name', delivery_address: 'delivery-address',
+        description: 'product-description', category: 'product-category',
+        weight_kg: 'parcel-weight', length_cm: 'parcel-length', width_cm: 'parcel-width', height_cm: 'parcel-height',
+        origin: 'origin-latitude', destination: 'destination-latitude'
+    };
 
     shipmentForm.querySelectorAll('input, select').forEach(input => {
         input.addEventListener('input', () => {
@@ -685,70 +830,81 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        // All valid: create the order (status Initiated) and save it
+        // All valid: the backend creates the order ('Awaiting Payment') and calculates the price itself.
+        // The preview above uses the same formula; the server's price is the one that is charged.
         const value = id => document.getElementById(id).value.trim();
-        const l = Number(value('parcel-length'));
-        const w = Number(value('parcel-width'));
-        const h = Number(value('parcel-height'));
-        const order = {
-            id: pdpNextOrderId(),
-            client: CLIENT,
-            recipient: value('recipient-name'),
-            address: value('delivery-address'),
-            originLat: Number(value('origin-latitude')),
-            originLng: Number(value('origin-longitude')),
-            destLat: Number(value('destination-latitude')),
-            destLng: Number(value('destination-longitude')),
-            product: {
-                description: value('product-description'),
-                category: value('product-category'),
-                weightKg: Number(value('parcel-weight')),
-                volumeM3: Number(((l * w * h) / 1000000).toFixed(4))
-            },
-            status: PDP_STATUS.INITIATED,
-            attempt: 1,
-            courier: null,
-            vehicle: null,
-            createdAt: pdpNow(),
-            acceptedAt: null,
-            pickedUpAt: null,
-            completedAt: null,
-            cancelledAt: null,
-            pod: null
+        const payload = {
+            recipient_name: value('recipient-name'),
+            delivery_address: value('delivery-address'),
+            description: value('product-description'),
+            category: value('product-category'),
+            weight_kg: Number(value('parcel-weight')),
+            length_cm: Number(value('parcel-length')),
+            width_cm: Number(value('parcel-width')),
+            height_cm: Number(value('parcel-height')),
+            origin: { lat: Number(value('origin-latitude')), lon: Number(value('origin-longitude')) },
+            destination: { lat: Number(value('destination-latitude')), lon: Number(value('destination-longitude')) }
         };
-        // Price at the moment of ordering (later rate changes do not change it)
-        const quote = currentQuote();
-        if (quote) {
-            order.price = quote.total;
-            order.distanceKm = Number(quote.distanceKm.toFixed(2));
-            order.priceBreakdown = {
-                feeBase: quote.feeBase, distanceCharge: quote.distanceCharge,
-                weightCharge: quote.weightCharge, chargeableKg: Number(quote.chargeableKg.toFixed(2)),
-                distanceSource: quote.distanceSource
-            };
-        }
-        const orders = pdpGetOrders();
-        orders.push(order);
-        pdpSaveOrders(orders);
 
-        showShipmentMessage('success', 'Shipment created! Your tracking number is ' + order.id +
-            (typeof order.price === 'number' ? ' · Price ' + pdpFormatEuro(order.price) +
-                (order.priceBreakdown ? ' (base ' + pdpFormatEuro(order.priceBreakdown.feeBase) +
-                    ' + distance ' + pdpFormatEuro(order.priceBreakdown.distanceCharge) +
-                    ' + weight ' + pdpFormatEuro(order.priceBreakdown.weightCharge) + ')' : '') : '') + '.');
+        const submitButton = shipmentForm.querySelector('button[type="submit"]');
+        submitButton.disabled = true;
+        showShipmentMessage('success', 'Creating your shipment…');
 
-        // Clear the form but keep the origin (the depot)
-        ['recipient-name', 'delivery-address', 'product-description', 'product-category', 'parcel-length',
-         'parcel-width', 'parcel-height', 'parcel-weight', 'destination-latitude', 'destination-longitude']
-            .forEach(id => { document.getElementById(id).value = ''; });
-        updateRoute();
-        updatePrice();
+        api('orders/create.php', { method: 'POST', body: JSON.stringify(payload) })
+            .then(data => {
+                if (!data.success) {
+                    const input = data.field && document.getElementById(API_FIELDS[data.field]);
+                    if (input) {
+                        setFieldError(input, data.error);
+                        input.focus();
+                    }
+                    showShipmentMessage('error', data.error || 'The shipment could not be created.');
+                    return;
+                }
+                const q = data.quote;
+                showShipmentMessage('success', 'Shipment ' + toTrackingNumber(data.order_id) + ' created · Price ' +
+                    pdpFormatEuro(data.price) + ' (base ' + pdpFormatEuro(q.fee_base) +
+                    ' + ' + Number(q.distance_km).toFixed(1) + ' km ' + pdpFormatEuro(q.distance_charge) +
+                    ' + weight ' + pdpFormatEuro(q.weight_charge) + '). Pay now so a courier can pick it up.');
+
+                // WP1: pay straight away (it can also be paid later from Orders)
+                const pay = document.createElement('button');
+                pay.type = 'button';
+                pay.className = 'btn-pay';
+                pay.textContent = 'Pay ' + pdpFormatEuro(data.price) + ' now';
+                pay.addEventListener('click', () => startPayment(data.order_id, pay, shipmentMsg));
+                shipmentMsg.appendChild(document.createElement('br'));
+                shipmentMsg.appendChild(pay);
+
+                // Clear the form but keep the origin (the depot)
+                ['recipient-name', 'delivery-address', 'product-description', 'product-category', 'parcel-length',
+                 'parcel-width', 'parcel-height', 'parcel-weight', 'destination-latitude', 'destination-longitude']
+                    .forEach(id => { document.getElementById(id).value = ''; });
+                updateRoute();
+                updatePrice();
+            })
+            .catch(error => showShipmentMessage('error', error.message))
+            .finally(() => { submitButton.disabled = false; });
     });
 
 
-    // Opening 2_client.html#RR-1042 tracks that parcel straight away
+    // Opening 2_client.html#RR-1008 tracks that parcel straight away
     if (PDP_TRACKING_PATTERN.test(location.hash.slice(1))) {
         trackingInput.value = location.hash.slice(1).toUpperCase();
         track(trackingInput.value);
+    }
+
+    // WP1: back from MockGateway - return.php sends the client to 2_client.html?paid=1&order=8 (or paid=0).
+    // return.php already asked the gateway itself whether the payment succeeded; this only shows the result.
+    const returnParams = new URLSearchParams(location.search);
+    if (returnParams.has('paid')) {
+        const paid = returnParams.get('paid') === '1';
+        const orderNumber = returnParams.get('order') ? toTrackingNumber(returnParams.get('order')) : 'your order';
+        history.replaceState(null, '', location.pathname + location.hash);   // a refresh does not show it again
+        showOrdersTab();
+        showMessage(ordersMsg, paid ? 'success' : 'error', paid
+            ? 'Payment received for ' + orderNumber + '. It is now being offered to the nearest courier.'
+            : 'The payment for ' + orderNumber + ' was not completed (declined, cancelled or timed out). ' +
+              'Nothing was charged - you can try again with the Pay button.');
     }
 });

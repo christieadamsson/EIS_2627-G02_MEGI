@@ -100,6 +100,53 @@
         .status-badge-inline.st-progress  { background-color: #c9eefc; color: #0f172a; }
         .status-badge-inline.st-completed { background-color: #dcfce7; color: #15803d; }
         .status-badge-inline.st-cancelled { background-color: #fee2e2; color: #b91c1c; }
+        .status-badge-inline.st-awaiting  { background-color: #fef3c7; color: #92400e; }   /* WP1: not paid yet */
+        .status-badge-inline.st-pending   { background-color: #e0e7ff; color: #3730a3; }   /* paid, finding a courier */
+
+        /* WP1: Pay button (orders list, tracking, after creating a shipment) */
+        .order-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            align-items: stretch;
+        }
+
+        .btn-pay {
+            padding: 8px 16px;
+            background-color: #0284c7;
+            border: 1px solid #0284c7;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 700;
+            color: #ffffff;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        .btn-pay:hover {
+            background-color: #0369a1;
+        }
+
+        .btn-pay:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
+        .form-msg .btn-pay {
+            margin-top: 8px;
+        }
+
+        .pay-box {
+            margin-bottom: 16px;
+            padding: 12px 14px;
+            border: 1px solid #fcd34d;
+            border-radius: 8px;
+            background-color: #fffbeb;
+        }
+
+        .pay-box p {
+            margin: 0 0 8px;
+        }
 
         .empty-text {
             color: #64748b;
@@ -273,7 +320,7 @@
                             <button type="submit" class="btn-track">TRACK PARCEL</button>
                         </div>
                         <span class="field-error" id="tracking-input-error"></span>
-                        <p class="tracking-hint">You can track the parcels you ordered with this account (demo client: RR-1042, RR-1040, RR-1041)</p>
+                        <p class="tracking-hint">You can track the parcels you ordered with this account (demo client: RR-1008 not paid yet, RR-1005 on the road, RR-1001 delivered)</p>
                     </form>
                 </section>
 
@@ -287,7 +334,9 @@
 
             <!-- VIEW 2: ORDERS (History & Active) -->
             <div id="view-orders" style="display: none;">
-                <p class="system-order-count">All system orders: <strong id="client-system-order-count">—</strong></p>
+                <!-- WP1: payment result after MockGateway, or a payment error (filled by client.js) -->
+                <div id="orders-msg" class="form-msg" role="status" aria-live="polite" hidden></div>
+                <p class="system-order-count">Your orders: <strong id="client-system-order-count">—</strong></p>
                 <div class="orders-grid">
 
                     <!-- Active Orders Column -->

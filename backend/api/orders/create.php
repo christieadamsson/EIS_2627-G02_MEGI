@@ -1,6 +1,7 @@
 <?php
 // API - POST /backend/api/orders/create.php      Header (until login exists): X-Demo-User: client
-// Body: {"description": "Headphones", "category": "Electronics", "weight_kg": 3,
+// Body: {"recipient_name": "Ana Silva", "delivery_address": "Rua de Santa Catarina 120, Porto",
+//        "description": "Headphones", "category": "Electronics", "weight_kg": 3,
 //        "length_cm": 40, "width_cm": 25, "height_cm": 20,
 //        "origin": {"lat": 41.178, "lon": -8.598}, "destination": {"lat": 41.11, "lon": -8.63}}
 // Answers {success:true, order_id, status:"Awaiting Payment", price, quote:{fee_base, distance_km,
