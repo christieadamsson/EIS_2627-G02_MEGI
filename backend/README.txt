@@ -66,3 +66,23 @@ CSV import / export - spec §6 (api/admin/, admin only, card "CSV import / expor
   orders go through OrderService (server-side price, 'Awaiting Payment'). Columns are matched by name, so an
   export can be imported again (orders: volume_m3 instead of the three sizes is accepted).
   Rules: services/CsvService.php   SQL: repositories/CsvRepository.php   Samples: database/csv_samples/
+
+Login & security - spec §3 (api/auth/, JSON {success, user | error[, field]})
+  POST login.php      {"email", "password"}   password_verify() against the password_hash() in user.password_hash;
+                      new session id after login; pending / disabled accounts cannot log in
+  POST register.php   {"name","username","email","phone","nif","citizen_card","role","password"}
+                      client = active at once, courier / staff = pending (approved on 5_staff / 4_admin)
+  POST logout.php     GET me.php (the logged-in user, or 401)
+  Session: $_SESSION['user_id'] and ['role']. Rules: services/AuthService.php  SQL: repositories/UserRepository.php
+  The pages keep a copy {name, username, role} in localStorage; data.js checks it against me.php on every page.
+
+Accounts, vehicles, My account (api/accounts/, api/vehicles/, api/profile/ - session only, no X-Demo-User)
+  GET  accounts/list.php?role=staff|courier|client     admin: staff | staff: couriers, clients, proposed staff
+  POST accounts/action.php    {"user_id", "action": approve|reject|disable|enable|remove}
+  POST accounts/update.php    {"user_id", "name","email","phone","nif","citizen_card"}   (username: only its owner)
+  POST accounts/create_staff.php  admin: new staff is active | staff: proposed, pending until an admin approves
+  GET  vehicles/list.php      POST vehicles/review.php {"vehicle_id", "action": approve|reject}   staff only
+  GET  profile/me.php         POST profile/update.php      POST profile/password.php {"current","next"}
+  Rules: "remove" only for accounts WITHOUT history (orders, deliveries, approvals) - otherwise disable.
+         A courier with unfinished orders cannot be disabled / removed. Nobody manages their own account here.
+  Rules: services/AccountService.php, VehicleService.php   SQL: UserRepository.php, VehicleRepository.php

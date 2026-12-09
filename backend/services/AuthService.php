@@ -143,59 +143,26 @@ class AuthService
      */
     public function register(array $input): array
     {
-        $name        = trim((string) ($input['name'] ?? ''));
-        $username    = trim((string) ($input['username'] ?? ''));
-        $email       = trim((string) ($input['email'] ?? ''));
-        $phone       = preg_replace('/\s/', '', (string) ($input['phone'] ?? ''));
-        $nif         = trim((string) ($input['nif'] ?? ''));
-        $citizenCard = strtoupper(preg_replace('/[\s-]/', '', (string) ($input['citizen_card'] ?? '')));
-        $role        = (string) ($input['role'] ?? '');
-        $password    = (string) ($input['password'] ?? '');
-
-        if ($name === '' || mb_strlen($name) > 100) {
-            throw new AuthException('Please enter your full name (at most 100 characters).', 422, 'name');
-        }
-        if (!preg_match(self::USERNAME_PATTERN, $username)) {
-            throw new AuthException('3–20 characters: letters, numbers, dot or underscore.', 422, 'username');
-        }
-        if (mb_strlen($email) > 150 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            throw new AuthException('Please enter a valid email address.', 422, 'email');
-        }
-        if (!preg_match(self::PHONE_PATTERN, $phone)) {
-            throw new AuthException('Enter 9 digits (optionally starting with +351).', 422, 'phone');
-        }
-        if (!preg_match(self::NIF_PATTERN, $nif)) {
-            throw new AuthException('The NIF must have exactly 9 digits.', 422, 'nif');
-        }
-        if (!preg_match(self::CC_PATTERN, $citizenCard)) {
-            throw new AuthException('Use the format on your card, e.g. 12345678 9 ZZ4.', 422, 'citizen_card');
-        }
+        $role = (string) ($input['role'] ?? '');
+        $details = $this->checkDetails($input, null);
         if (!in_array($role, self::SELF_REGISTER_ROLES, true)) {
             throw new AuthException('Please choose a role.', 422, 'role');
         }
-        if (strlen($password) < 8 || strlen($password) > 72
-            || !preg_match('/[A-Za-z]/', $password) || !preg_match('/\d/', $password)) {
-            // 72 bytes is the most bcrypt uses
-            throw new AuthException('8–72 characters, with letters and numbers.', 422, 'password');
-        }
+        self::checkNewPassword((string) ($input['password'] ?? ''), 'password');
 
-        if ($this->users->usernameExists($username)) {
-            throw new AuthException('This username is already taken.', 409, 'username');
-        }
-        if ($this->users->emailExists($email)) {
-            throw new AuthException('An account with this email already exists.', 409, 'email');
-        }
-        if ($this->users->citizenCardExists($citizenCard)) {
-            throw new AuthException('An account with this citizen card number already exists.', 409, 'citizen_card');
-        }
+        $id = $this->createAccount($details + ['role' => $role, 'account_status' => $role === 'client' ? 'active' : 'pending'],
+                                   (string) $input['password']);
+        return self::publicUser($this->users->findById($id));
+    }
 
-        $account = [
-            'name' => $name, 'username' => $username, 'email' => $email, 'phone' => $phone, 'nif' => $nif,
-            'citizen_card' => $citizenCard, 'role' => $role,
-            'account_status' => $role === 'client' ? 'active' : 'pending',
-        ];
+    /**
+     * Saves a new account (details already checked). Also used by AccountService (admin adds staff).
+     * Returns the new user id.
+     */
+    public function createAccount(array $account, string $password): int
+    {
         try {
-            $id = $this->users->create($account, password_hash($password, PASSWORD_DEFAULT));
+            return $this->users->create($account, password_hash($password, PASSWORD_DEFAULT));
         } catch (PDOException $e) {
             // Two registrations at the same moment: the UNIQUE keys still stop the second one
             if ($e->getCode() === '23000') {
@@ -203,11 +170,86 @@ class AuthService
             }
             throw $e;
         }
-        return self::publicUser($this->users->findById($id));
+    }
+
+    /**
+     * Cleans and checks personal details: name, username, email, phone, nif, citizen_card.
+     * The same rules for registering, "My account", adding staff and staff editing an account.
+     * $exceptUserId: the account being edited (its own username / email / card do not count as taken).
+     * $withUsername = false: the username is not part of the form (staff editing someone else).
+     * Returns the cleaned values; throws AuthException with the field name.
+     */
+    public function checkDetails(array $input, ?int $exceptUserId, bool $withUsername = true): array
+    {
+        $d = [
+            'name'         => trim((string) ($input['name'] ?? '')),
+            'email'        => trim((string) ($input['email'] ?? '')),
+            'phone'        => preg_replace('/\s/', '', (string) ($input['phone'] ?? '')),
+            'nif'          => trim((string) ($input['nif'] ?? '')),
+            'citizen_card' => strtoupper(preg_replace('/[\s-]/', '', (string) ($input['citizen_card'] ?? ''))),
+        ];
+        if ($withUsername) {
+            $d['username'] = trim((string) ($input['username'] ?? ''));
+        }
+
+        if (mb_strlen($d['name']) < 3 || mb_strlen($d['name']) > 100) {
+            throw new AuthException('Please enter the full name (3–100 characters).', 422, 'name');
+        }
+        if ($withUsername && !preg_match(self::USERNAME_PATTERN, $d['username'])) {
+            throw new AuthException('3–20 characters: letters, numbers, dot or underscore.', 422, 'username');
+        }
+        if (mb_strlen($d['email']) > 150 || !filter_var($d['email'], FILTER_VALIDATE_EMAIL)) {
+            throw new AuthException('Please enter a valid email address.', 422, 'email');
+        }
+        if (!preg_match(self::PHONE_PATTERN, $d['phone'])) {
+            throw new AuthException('Enter 9 digits (optionally starting with +351).', 422, 'phone');
+        }
+        if (!preg_match(self::NIF_PATTERN, $d['nif'])) {
+            throw new AuthException('The NIF must have exactly 9 digits.', 422, 'nif');
+        }
+        if (!preg_match(self::CC_PATTERN, $d['citizen_card'])) {
+            throw new AuthException('Use the format on the card, e.g. 12345678 9 ZZ4.', 422, 'citizen_card');
+        }
+
+        if ($withUsername && $this->users->usernameExists($d['username'], $exceptUserId)) {
+            throw new AuthException('This username is already taken.', 409, 'username');
+        }
+        if ($this->users->emailExists($d['email'], $exceptUserId)) {
+            throw new AuthException('Another account already uses this email.', 409, 'email');
+        }
+        if ($this->users->citizenCardExists($d['citizen_card'], $exceptUserId)) {
+            throw new AuthException('Another account already uses this citizen card number.', 409, 'citizen_card');
+        }
+        return $d;
+    }
+
+    /** Password rules: 8–72 characters (72 bytes is the most bcrypt uses), letters and numbers. */
+    public static function checkNewPassword(string $password, string $field): void
+    {
+        if (strlen($password) < 8 || strlen($password) > 72
+            || !preg_match('/[A-Za-z]/', $password) || !preg_match('/\d/', $password)) {
+            throw new AuthException('8–72 characters, with letters and numbers.', 422, $field);
+        }
+    }
+
+    /** "My account": change your own password. The current password must be right. */
+    public function changeOwnPassword(string $current, string $new): void
+    {
+        $me = $this->requireRole(['client', 'courier', 'staff', 'admin']);
+        $account = $this->users->findByEmailWithHash($me['email']);
+        if (!$account || !password_verify($current, $account['password_hash'])) {
+            throw new AuthException('Your current password is not correct.', 403, 'current');
+        }
+        self::checkNewPassword($new, 'next');
+        if ($new === $current) {
+            throw new AuthException('The new password must be different from the current one.', 422, 'next');
+        }
+        $this->users->updatePasswordHash($me['user_id'], password_hash($new, PASSWORD_DEFAULT));
+        session_regenerate_id(true);
     }
 
     /** The account data the browser gets back. */
-    private static function publicUser(array $user): array
+    public static function publicUser(array $user): array
     {
         return [
             'user_id'  => (int) $user['user_id'],

@@ -1,10 +1,10 @@
 <?php
 // Controller - receives the login / register / logout / "who am I" requests from the browser,
 // calls AuthService and answers JSON {success, user | error[, field]}.
-require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/JsonController.php';
 require_once __DIR__ . '/../services/AuthService.php';
 
-class AuthController
+class AuthController extends JsonController
 {
     private AuthService $auth;
 
@@ -54,49 +54,5 @@ class AuthController
             }
             return ['user' => $user];
         });
-    }
-
-    // ---------- helpers ----------
-
-    private function jsonBody(): array
-    {
-        $data = json_decode(file_get_contents('php://input') ?: '', true);
-        if (!is_array($data)) {
-            throw new AuthException('Send the form as JSON.', 400);
-        }
-        return $data;
-    }
-
-    private function requireMethod(string $method): void
-    {
-        if ($_SERVER['REQUEST_METHOD'] !== $method) {
-            header('Allow: ' . $method);
-            $this->respond(405, ['success' => false, 'error' => 'Use ' . $method]);
-        }
-    }
-
-    private function handle(callable $work): never
-    {
-        try {
-            $this->respond(200, ['success' => true] + $work());
-        } catch (AuthException $e) {
-            $body = ['success' => false, 'error' => $e->getMessage()];
-            if ($e->getField() !== null) {
-                $body['field'] = $e->getField();
-            }
-            $this->respond($e->getHttpCode(), $body);
-        } catch (Throwable $e) {
-            error_log('auth: ' . $e->getMessage());
-            $this->respond(500, ['success' => false, 'error' => 'Internal error']);
-        }
-    }
-
-    private function respond(int $code, array $body): never
-    {
-        http_response_code($code);
-        header('Content-Type: application/json; charset=utf-8');
-        header('Cache-Control: no-store');
-        echo json_encode($body);
-        exit;
     }
 }

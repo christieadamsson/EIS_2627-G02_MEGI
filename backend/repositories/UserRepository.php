@@ -32,19 +32,20 @@ class UserRepository
         return $stmt->fetch() ?: null;
     }
 
-    public function usernameExists(string $username): bool
+    // $exceptId: the account being edited does not count
+    public function usernameExists(string $username, ?int $exceptId = null): bool
     {
-        return $this->exists('LOWER(username) = LOWER(?)', $username);
+        return $this->exists('LOWER(username) = LOWER(?)', $username, $exceptId);
     }
 
-    public function emailExists(string $email): bool
+    public function emailExists(string $email, ?int $exceptId = null): bool
     {
-        return $this->exists('LOWER(email) = LOWER(?)', $email);
+        return $this->exists('LOWER(email) = LOWER(?)', $email, $exceptId);
     }
 
-    public function citizenCardExists(string $citizenCard): bool
+    public function citizenCardExists(string $citizenCard, ?int $exceptId = null): bool
     {
-        return $this->exists('citizen_card = ?', $citizenCard);
+        return $this->exists('citizen_card = ?', $citizenCard, $exceptId);
     }
 
     /**
@@ -77,10 +78,139 @@ class UserRepository
         $this->db->prepare('UPDATE user SET password_hash = ? WHERE user_id = ?')->execute([$passwordHash, $userId]);
     }
 
-    private function exists(string $where, string $value): bool
+    // ---------- managing accounts (admin -> staff, staff -> couriers / clients) ----------
+
+    /**
+     * All accounts of one role, with who approved them and a few counts for the list:
+     *   courier: vehicles, approved_vehicles, on_route (orders on the road now), delivered, unfinished
+     *   client:  orders, open_orders
+     * $role comes from a fixed list in AccountService, never straight from the request.
+     */
+    public function listByRole(string $role): array
     {
-        $stmt = $this->db->prepare('SELECT 1 FROM user WHERE ' . $where . ' LIMIT 1');
-        $stmt->execute([$value]);
+        $extra = match ($role) {
+            'courier' => ",
+                ap.name AS approved_by,
+                (SELECT COUNT(*) FROM vehicle v WHERE v.courier_id = u.user_id) AS vehicles,
+                (SELECT COUNT(*) FROM vehicle v WHERE v.courier_id = u.user_id AND v.approval_status = 'Approved') AS approved_vehicles,
+                (SELECT COUNT(*) FROM orders o WHERE o.courier_id = u.user_id AND o.status = 'In Progress') AS on_route,
+                (SELECT COUNT(*) FROM orders o WHERE o.courier_id = u.user_id AND o.status = 'Completed') AS delivered
+             FROM user u
+             LEFT JOIN courier c ON c.user_id = u.user_id
+             LEFT JOIN user ap   ON ap.user_id = c.approved_by",
+            'staff' => ",
+                ap.name AS approved_by
+             FROM user u
+             LEFT JOIN staff s ON s.user_id = u.user_id
+             LEFT JOIN user ap ON ap.user_id = s.approved_by",
+            'client' => ",
+                (SELECT COUNT(*) FROM orders o WHERE o.client_id = u.user_id) AS orders,
+                (SELECT COUNT(*) FROM orders o WHERE o.client_id = u.user_id
+                    AND o.status NOT IN ('Completed', 'Returned', 'Cancelled')) AS open_orders
+             FROM user u",
+        };
+        $stmt = $this->db->prepare(
+            'SELECT u.user_id, u.name, u.username, u.email, u.phone, u.nif, u.citizen_card, u.role,
+                    u.account_status, u.created_at' . $extra . '
+             WHERE u.role = ?
+             ORDER BY u.name'
+        );
+        $stmt->execute([$role]);
+        return $stmt->fetchAll();
+    }
+
+    /** Name of the person who approved this staff member / courier (null if nobody or other roles). */
+    public function approvedByName(int $userId, string $role): ?string
+    {
+        $tables = ['staff' => 'staff', 'courier' => 'courier'];
+        if (!isset($tables[$role])) {
+            return null;
+        }
+        $stmt = $this->db->prepare(
+            'SELECT ap.name FROM ' . $tables[$role] . ' r JOIN user ap ON ap.user_id = r.approved_by WHERE r.user_id = ?'
+        );
+        $stmt->execute([$userId]);
+        $name = $stmt->fetchColumn();
+        return $name === false ? null : $name;
+    }
+
+    public function setStatus(int $userId, string $status): void
+    {
+        $this->db->prepare('UPDATE user SET account_status = ? WHERE user_id = ?')->execute([$status, $userId]);
+    }
+
+    /** Remembers who approved a staff member (an admin) or a courier (a staff member). */
+    public function setApprovedBy(int $userId, string $role, int $approverId): void
+    {
+        $tables = ['staff' => 'staff', 'courier' => 'courier'];
+        if (isset($tables[$role])) {
+            $this->db->prepare('UPDATE ' . $tables[$role] . ' SET approved_by = ? WHERE user_id = ?')
+                     ->execute([$approverId, $userId]);
+        }
+    }
+
+    /** Personal details. 'username' is only changed when it is in $d (the account owner on "My account"). */
+    public function updateDetails(int $userId, array $d): void
+    {
+        $columns = ['name', 'email', 'phone', 'nif', 'citizen_card'];
+        if (array_key_exists('username', $d)) {
+            $columns[] = 'username';
+        }
+        $set = implode(', ', array_map(fn ($c) => $c . ' = ?', $columns));
+        $values = array_map(fn ($c) => $d[$c], $columns);
+        $values[] = $userId;
+        $this->db->prepare('UPDATE user SET ' . $set . ' WHERE user_id = ?')->execute($values);
+    }
+
+    /**
+     * Deletes an account (the role row and a courier's vehicles go with it: ON DELETE CASCADE).
+     * Fails with a PDOException 23000 when the account has history (orders, routes) - AccountService
+     * then says "disable instead", so no delivery history is ever lost.
+     */
+    public function delete(int $userId): void
+    {
+        $this->db->prepare('DELETE FROM user WHERE user_id = ?')->execute([$userId]);
+    }
+
+    /**
+     * True when other records point to this account, so deleting it would lose history:
+     *   staff:   couriers they approved, vehicles they reviewed
+     *   courier: orders they took, routes, re-weighing checks
+     *   client:  products / orders they created
+     * Some of these foreign keys are ON DELETE SET NULL / CASCADE, so the database alone would NOT stop it.
+     */
+    public function hasHistory(int $userId, string $role): bool
+    {
+        $checks = [
+            'staff'   => ['SELECT 1 FROM courier WHERE approved_by = :id', 'SELECT 1 FROM vehicle WHERE reviewed_by = :id'],
+            'courier' => ['SELECT 1 FROM orders WHERE courier_id = :id', 'SELECT 1 FROM route WHERE courier_id = :id',
+                          'SELECT 1 FROM weight_check WHERE courier_id = :id'],
+            'client'  => ['SELECT 1 FROM product WHERE client_id = :id', 'SELECT 1 FROM orders WHERE client_id = :id'],
+        ];
+        foreach ($checks[$role] ?? [] as $sql) {
+            $stmt = $this->db->prepare($sql . ' LIMIT 1');
+            $stmt->execute([':id' => $userId]);
+            if ($stmt->fetchColumn()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Orders a courier still has to finish: accepted, on the road, or held after re-weighing. */
+    public function unfinishedCourierOrders(int $courierId): int
+    {
+        $stmt = $this->db->prepare(
+            "SELECT COUNT(*) FROM orders WHERE courier_id = ? AND status IN ('Initiated', 'In Progress', 'RTO Hold')"
+        );
+        $stmt->execute([$courierId]);
+        return (int) $stmt->fetchColumn();
+    }
+
+    private function exists(string $where, string $value, ?int $exceptId): bool
+    {
+        $stmt = $this->db->prepare('SELECT 1 FROM user WHERE ' . $where . ' AND user_id <> ? LIMIT 1');
+        $stmt->execute([$value, $exceptId ?? 0]);
         return (bool) $stmt->fetchColumn();
     }
 }

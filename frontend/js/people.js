@@ -2,22 +2,24 @@
 // People manager – one component for both management pages:
 //   4_admin.html: the admin manages STAFF (only the admin approves new staff)
 //   5_staff.html: staff manage COURIERS, edit CLIENTS and can PROPOSE new staff for the admin
-// Needs data.js (pdpGetUsers, pdpSetUserStatus, pdpRemoveUser, ...).
+// Sprint 2: the accounts are in the database. Everything goes through the PHP API
+// (backend/api/accounts/), which checks the login session and who may do what:
+//   GET  accounts/list.php?role=...      POST accounts/action.php  {user_id, action}
+//   POST accounts/update.php             POST accounts/create_staff.php
+// Needs data.js (pdpApi, pdpFormatDbDateTime, pdpFormatCitizenCard, pdpNormalizeCitizenCard).
 //
 // Usage:
 //   pdpPeopleManager({
-//       role: 'staff' | 'courier',        // which accounts this page manages
+//       role: 'staff' | 'courier' | 'client', // which accounts this page manages
 //       pendingListId, pendingCountId,    // "waiting for approval" list (approve / reject)
 //       listId, countId,                  // approved accounts (edit / disable / enable / remove)
-//       addFormId,                        // optional: form to create a new account directly
-//       proposeOnly: true,                // optional: the form only PROPOSES an account (status pending,
-//                                         //   someone else approves it); pending rows get no approve/reject
-//       managerLabel: 'Admin' | 'Staff',  // optional: name used when nobody is logged in
-//       formRole: 'admin' | 'staff',      // optional: only this logged-in role may submit the add form
+//       addFormId,                        // optional: form to create a new staff account
+//       proposeOnly: true,                // optional: the form only PROPOSES an account (the server makes it
+//                                         //   pending, the admin approves it); pending rows get no buttons
 //       memberActions: ['edit', 'disable', 'remove'],  // optional: buttons per account (default: all three)
-//       details: function (user) {...},   // optional: extra text per row (e.g. vehicles, orders)
 //       onChange: function () {...}       // optional: called after every change
 //   });
+// The extra line per row (vehicles, orders, ...) comes from the server ("details").
 // =========================================
 function pdpPeopleManager(options) {
     const role = options.role;
@@ -26,31 +28,14 @@ function pdpPeopleManager(options) {
     const pendingList = document.getElementById(options.pendingListId);
     const list = document.getElementById(options.listId);
     const addForm = options.addFormId ? document.getElementById(options.addFormId) : null;
-    let editing = null;   // username of the row open in the edit form
-
-    const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const PHONE = /^(\+351)?\d{9}$/;
+    let accounts = [];     // last list from the server
+    let editing = null;    // user_id of the row open in the edit form
+    let loadError = '';
 
     function escapeHtml(text) {
         return String(text == null ? '' : text).replace(/[&<>"']/g, function (c) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
-    }
-
-    // Name of whoever is managing (shown as "approved by ...")
-    function managerName() {
-        const me = pdpCurrentUser();
-        if (me && me.name) return me.name;
-        return options.managerLabel || (role === 'staff' ? 'Admin' : 'Staff');
-    }
-
-    function accounts() {
-        return pdpGetUsers().filter(function (u) { return u.role === role; });
-    }
-
-    function changed() {
-        render();
-        if (options.onChange) options.onChange();
     }
 
     // --- rendering ---
@@ -69,63 +54,55 @@ function pdpPeopleManager(options) {
     function contactLine(u) {
         const first = [u.username ? '@' + u.username : '', u.email].filter(Boolean).map(escapeHtml).join(' · ');
         const second = [u.phone ? 'Phone ' + formatPhone(u.phone) : '', u.nif ? 'NIF ' + u.nif : '',
-                        u.citizenCard ? 'Citizen card ' + pdpFormatCitizenCard(u.citizenCard) : '']
+                        u.citizen_card ? 'Citizen card ' + pdpFormatCitizenCard(u.citizen_card) : '']
             .filter(Boolean).map(escapeHtml).join(' · ');
         return first + (second ? '</div><div class="user-role">' + second : '');
-    }
-
-    // "Proposed by Sofia Staff on …" or "Registered online on …"
-    function originLine(u) {
-        const when = pdpFormatDateTime(u.created_at);
-        const text = u.proposedBy ? 'Proposed by ' + u.proposedBy : 'Registered online';
-        return escapeHtml(text + (when ? ' on ' + when : ''));
     }
 
     function pendingRow(u) {
         // A page that only proposes accounts cannot approve them
         const actionsHtml = options.proposeOnly
             ? '<span class="badge-pending">Waiting for admin</span>'
-            : `<button type="button" class="btn-approve" data-people-action="approve" data-user="${escapeHtml(u.username)}">Approve</button>
-               <button type="button" class="btn-reject" data-people-action="reject" data-user="${escapeHtml(u.username)}">Reject</button>`;
+            : `<button type="button" class="btn-approve" data-people-action="approve" data-user="${u.user_id}">Approve</button>
+               <button type="button" class="btn-reject" data-people-action="reject" data-user="${u.user_id}">Reject</button>`;
         return `
             <li class="user-item">
                 <div>
                     <div class="user-name">${escapeHtml(u.name)}</div>
                     <div class="user-role">${contactLine(u)}</div>
-                    <div class="user-role">${originLine(u)}</div>
+                    <div class="user-role">${escapeHtml('Waiting since ' + pdpFormatDbDateTime(u.created_at))}</div>
                 </div>
                 <div class="approval-actions">${actionsHtml}</div>
             </li>`;
     }
 
     function memberRow(u) {
-        const active = u.status === PDP_USER_STATUS.ACTIVE;
+        const active = u.status === 'active';
         const history = [];
-        if (u.approvedBy) history.push('Approved by ' + u.approvedBy + (u.approvedAt ? ' on ' + pdpFormatDateTime(u.approvedAt) : ''));
-        if (!active && u.disabledAt) history.push('Disabled on ' + pdpFormatDateTime(u.disabledAt));
-        const extra = options.details ? options.details(u) : '';
+        if (u.approved_by) history.push('Approved by ' + u.approved_by);
+        if (u.created_at) history.push('Member since ' + pdpFormatDbDateTime(u.created_at));
         return `
             <li class="user-item${active ? '' : ' user-disabled'}">
                 <div>
                     <div class="user-name">${escapeHtml(u.name)}</div>
                     <div class="user-role">${contactLine(u)}</div>
                     ${history.length ? `<div class="user-role">${escapeHtml(history.join(' · '))}</div>` : ''}
-                    ${extra ? `<div class="user-role">${escapeHtml(extra)}</div>` : ''}
+                    ${u.details ? `<div class="user-role">${escapeHtml(u.details)}</div>` : ''}
                 </div>
                 <div class="user-actions">
                     <span class="badge ${active ? 'badge-active' : 'badge-disabled'}">${active ? 'ACTIVE' : 'DISABLED'}</span>
-                    ${memberActions.indexOf('edit') !== -1 ? `<button type="button" class="btn-edit" data-people-action="edit" data-user="${escapeHtml(u.username)}">Edit</button>` : ''}
-                    ${memberActions.indexOf('disable') !== -1 ? `<button type="button" class="btn-edit" data-people-action="${active ? 'disable' : 'enable'}" data-user="${escapeHtml(u.username)}">${active ? 'Disable' : 'Enable'}</button>` : ''}
-                    ${memberActions.indexOf('remove') !== -1 ? `<button type="button" class="btn-remove" data-people-action="remove" data-user="${escapeHtml(u.username)}">Remove</button>` : ''}
+                    ${memberActions.indexOf('edit') !== -1 ? `<button type="button" class="btn-edit" data-people-action="edit" data-user="${u.user_id}">Edit</button>` : ''}
+                    ${memberActions.indexOf('disable') !== -1 ? `<button type="button" class="btn-edit" data-people-action="${active ? 'disable' : 'enable'}" data-user="${u.user_id}">${active ? 'Disable' : 'Enable'}</button>` : ''}
+                    ${memberActions.indexOf('remove') !== -1 ? `<button type="button" class="btn-remove" data-people-action="remove" data-user="${u.user_id}">Remove</button>` : ''}
                 </div>
             </li>`;
     }
 
-    // A new name is also copied to the person's orders / vehicles (pdpRenameEverywhere in data.js)
+    // The username is not editable here: only its owner changes it (8_profile.html)
     function editRow(u) {
         return `
             <li class="user-item user-editing">
-                <form class="profile-form user-edit-form" data-user="${escapeHtml(u.username)}" novalidate>
+                <form class="profile-form user-edit-form" data-user="${u.user_id}" novalidate>
                     <div class="profile-field">
                         <label>Full name</label>
                         <input type="text" name="name" value="${escapeHtml(u.name)}" required>
@@ -144,7 +121,7 @@ function pdpPeopleManager(options) {
                     </div>
                     <div class="profile-field">
                         <label>Citizen card number</label>
-                        <input type="text" name="citizenCard" value="${escapeHtml(pdpFormatCitizenCard(u.citizenCard))}" placeholder="e.g. 12345678 9 ZZ4" maxlength="16">
+                        <input type="text" name="citizenCard" value="${escapeHtml(pdpFormatCitizenCard(u.citizen_card))}" placeholder="e.g. 12345678 9 ZZ4" maxlength="16">
                     </div>
                     <div class="profile-actions">
                         <button type="submit" class="btn-save">Save</button>
@@ -156,160 +133,117 @@ function pdpPeopleManager(options) {
     }
 
     function render() {
-        const all = accounts();
-        const pending = all.filter(function (u) { return u.status === PDP_USER_STATUS.PENDING; });
-        const members = all.filter(function (u) { return u.status !== PDP_USER_STATUS.PENDING; })
-            .sort(function (a, b) { return a.name.localeCompare(b.name); });
+        const pending = accounts.filter(function (u) { return u.status === 'pending'; });
+        const members = accounts.filter(function (u) { return u.status !== 'pending'; });
 
         if (options.pendingCountId) document.getElementById(options.pendingCountId).textContent = pending.length;
         if (options.countId) {
-            const activeCount = members.filter(function (u) { return u.status === PDP_USER_STATUS.ACTIVE; }).length;
+            const activeCount = members.filter(function (u) { return u.status === 'active'; }).length;
             document.getElementById(options.countId).textContent = activeCount + ' / ' + members.length;
         }
 
+        const errorHtml = `<p class="empty-msg">${escapeHtml(loadError)}</p>`;
         if (pendingList) {
-            pendingList.innerHTML = pending.length
+            pendingList.innerHTML = loadError ? errorHtml : (pending.length
                 ? pending.map(pendingRow).join('')
-                : `<p class="empty-msg">No ${roleName}s waiting for approval.</p>`;
+                : `<p class="empty-msg">No ${roleName}s waiting for approval.</p>`);
         }
         if (list) {
-            list.innerHTML = members.length
-                ? members.map(function (u) { return u.username === editing ? editRow(u) : memberRow(u); }).join('')
-                : `<p class="empty-msg">No ${roleName}s yet.</p>`;
+            list.innerHTML = loadError ? errorHtml : (members.length
+                ? members.map(function (u) { return u.user_id === editing ? editRow(u) : memberRow(u); }).join('')
+                : `<p class="empty-msg">No ${roleName}s yet.</p>`);
         }
+    }
+
+    // Reads the accounts from the server again and redraws
+    function load() {
+        return pdpApi('accounts/list.php?role=' + encodeURIComponent(role)).then(function (result) {
+            loadError = result.ok ? '' : (result.body.error || 'Could not load the accounts.');
+            accounts = result.ok ? result.body.accounts : [];
+            render();
+        });
+    }
+
+    function changed() {
+        return load().then(function () {
+            if (options.onChange) options.onChange();
+        });
     }
 
     // --- actions ---
 
-    function releasedNote(released, name) {
-        return released ? `\n${released} unfinished order(s) of ${name} went back to "Available orders".` : '';
-    }
-
-    const actions = {
-        approve: function (u) {
-            pdpSetUserStatus(u.username, PDP_USER_STATUS.ACTIVE, managerName());
-            alert(`${u.name} is approved and can now log in.`);
-        },
-        reject: function (u) {
-            if (!confirm(`Reject ${u.name}? The account will be deleted.`)) return;
-            const released = pdpRemoveUser(u.username);
-            if (released) alert(releasedNote(released, u.name).trim());
-        },
-        disable: function (u) {
-            const onRoute = role === 'courier' ? pdpActiveRouteOrders(u.name).length : 0;
-            const warning = onRoute ? `\n${u.name} is on a route with ${onRoute} order(s); they will go back to "Available orders".` : '';
-            if (!confirm(`Disable ${u.name}? They will not be able to log in until enabled again.` + warning)) return;
-            const released = pdpSetUserStatus(u.username, PDP_USER_STATUS.DISABLED, managerName());
-            if (released) alert(releasedNote(released, u.name).trim());
-        },
-        enable: function (u) {
-            pdpSetUserStatus(u.username, PDP_USER_STATUS.ACTIVE, managerName());
-        },
+    const confirmText = {
+        reject: function (u) { return `Reject ${u.name}? The account will be deleted.`; },
+        disable: function (u) { return `Disable ${u.name}? They will not be able to log in until enabled again.`; },
         remove: function (u) {
-            const extra = role === 'courier' ? ' Their vehicles are removed and unfinished orders go back to "Available orders".' : '';
-            if (!confirm(`Remove ${u.name} permanently?` + extra)) return;
-            const released = pdpRemoveUser(u.username);
-            if (released) alert(releasedNote(released, u.name).trim());
-        },
-        edit: function (u) { editing = u.username; },
-        cancel: function () { editing = null; }
+            return `Remove ${u.name} permanently?\n\nOnly accounts without any history can be removed ` +
+                   `(no orders, deliveries or approvals). Otherwise disable the account instead.`;
+        }
     };
+
+    function runAction(action, u) {
+        if (confirmText[action] && !confirm(confirmText[action](u))) return;
+        pdpApi('accounts/action.php', { user_id: u.user_id, action: action }).then(function (result) {
+            if (!result.ok) alert(result.body.error || 'That did not work. Please try again.');
+            else if (action === 'approve') alert(result.body.message);
+            changed();
+        });
+    }
 
     function onClick(e) {
         const button = e.target.closest('[data-people-action]');
         if (!button) return;
         const action = button.dataset.peopleAction;
-        const user = button.dataset.user ? pdpFindUser(button.dataset.user) : null;
-        if (action !== 'cancel' && !user) return;
-        if (action !== 'edit' && action !== 'cancel') editing = null;
-        actions[action](user);
-        changed();
+        const user = accounts.find(function (u) { return String(u.user_id) === button.dataset.user; }) || null;
+        if (action === 'cancel') { editing = null; render(); return; }
+        if (!user) return;
+        if (action === 'edit') { editing = user.user_id; render(); return; }
+        editing = null;
+        runAction(action, user);
     }
 
-    function emailTaken(email, exceptUsername) {
-        return pdpGetUsers().some(function (u) {
-            return u.username !== exceptUsername && u.email.toLowerCase() === email.toLowerCase();
-        });
+    function showFormMessage(msg, type, text) {
+        msg.className = 'profile-msg ' + (type === 'error' ? 'profile-msg-error' : 'profile-msg-success');
+        msg.textContent = text;
     }
 
     function saveEdit(form) {
         const msg = form.querySelector('.profile-msg');
-        const username = form.dataset.user;
-        const user = pdpFindUser(username);
-        const name = form.elements.name.value.trim();
-        const email = form.elements.email.value.trim();
-        const phone = form.elements.phone.value.replace(/\s/g, '');
-        const nif = form.elements.nif.value.trim();
-        const citizenCard = pdpNormalizeCitizenCard(form.elements.citizenCard.value);
-
-        function fail(text) {
-            msg.className = 'profile-msg profile-msg-error';
-            msg.textContent = text;
-        }
-        if (name.length < 3) return fail('Please enter the full name.');
-        // Orders and vehicles find people by name, so two accounts of the same role need different names
-        if (pdpGetUsers().some(function (u) { return u.username !== username && u.role === role && u.name.toLowerCase() === name.toLowerCase(); })) {
-            return fail('Another ' + roleName + ' already has this name.');
-        }
-        if (!EMAIL.test(email)) return fail('Please enter a valid email.');
-        if (emailTaken(email, username)) return fail('Another account already uses this email.');
-        if (phone && !PHONE.test(phone)) return fail('Phone: 9 digits (optionally +351).');
-        if (nif && !/^\d{9}$/.test(nif)) return fail('NIF must have 9 digits.');
-        if (citizenCard && !pdpIsValidCitizenCard(citizenCard)) return fail('Citizen card: use the format 12345678 9 ZZ4.');
-        if (citizenCard && pdpCitizenCardTaken(citizenCard, username)) return fail('Another account already uses this citizen card number.');
-
-        pdpRenameEverywhere(user.name, name, role);   // keeps their orders / vehicles linked
-        pdpUpdateUser(username, { name: name, email: email, phone: phone, nif: nif, citizenCard: citizenCard });
-        editing = null;
-        changed();
+        const data = {
+            user_id: Number(form.dataset.user),
+            name: form.elements.name.value.trim(),
+            email: form.elements.email.value.trim(),
+            phone: form.elements.phone.value.replace(/\s/g, ''),
+            nif: form.elements.nif.value.trim(),
+            citizen_card: pdpNormalizeCitizenCard(form.elements.citizenCard.value)
+        };
+        pdpApi('accounts/update.php', data).then(function (result) {
+            if (!result.ok) return showFormMessage(msg, 'error', result.body.error || 'Could not save.');
+            editing = null;
+            changed();
+        });
     }
 
-    // Create an account: active straight away (admin adding staff),
-    // or pending when this page only proposes it (staff proposing staff)
+    // Admin: the new staff member is active straight away. Staff: the server makes it pending (proposed).
     function addAccount(form) {
         const msg = form.querySelector('.profile-msg');
         const v = function (name) { return form.elements[name].value.trim(); };
         const data = {
             name: v('name'), username: v('username'), email: v('email'),
             phone: v('phone').replace(/\s/g, ''), nif: v('nif'),
-            citizenCard: pdpNormalizeCitizenCard(v('citizenCard')), password: form.elements.password.value
+            citizen_card: pdpNormalizeCitizenCard(v('citizenCard')), password: form.elements.password.value
         };
-
-        function fail(text) {
-            msg.className = 'profile-msg profile-msg-error';
-            msg.textContent = text;
-        }
-        if (options.formRole && !pdpHasAccess([options.formRole])) {
-            return fail('Only a logged-in ' + (PDP_ROLE_LABELS[options.formRole] || options.formRole) + ' account can do this.');
-        }
-        if (data.name.length < 3) return fail('Please enter the full name.');
-        if (!/^[A-Za-z0-9._]{3,20}$/.test(data.username)) return fail('Username: 3–20 letters, numbers, dot or underscore.');
-        if (pdpGetUsers().some(function (u) { return u.username.toLowerCase() === data.username.toLowerCase(); })) {
-            return fail('This username is already taken.');
-        }
-        if (!EMAIL.test(data.email)) return fail('Please enter a valid email.');
-        if (emailTaken(data.email, null)) return fail('An account with this email already exists.');
-        if (!PHONE.test(data.phone)) return fail('Phone: 9 digits (optionally +351).');
-        if (!/^\d{9}$/.test(data.nif)) return fail('NIF must have 9 digits.');
-        if (!pdpIsValidCitizenCard(data.citizenCard)) return fail('Citizen card: use the format 12345678 9 ZZ4.');
-        if (pdpCitizenCardTaken(data.citizenCard, null)) return fail('An account with this citizen card number already exists.');
-        if (data.password.length < 8 || !/[A-Za-z]/.test(data.password) || !/\d/.test(data.password)) {
-            return fail('Temporary password: at least 8 characters with letters and numbers.');
-        }
-
-        const users = pdpGetUsers();
-        const extra = options.proposeOnly
-            ? { status: PDP_USER_STATUS.PENDING, proposedBy: managerName() }
-            : { status: PDP_USER_STATUS.ACTIVE, approvedBy: managerName(), approvedAt: pdpNow() };
-        users.push(Object.assign(data, { role: role, created_at: pdpNow() }, extra));
-        pdpSaveUsers(users);
-
-        form.reset();
-        msg.className = 'profile-msg profile-msg-success';
-        msg.textContent = options.proposeOnly
-            ? `${data.name} was proposed. The admin has to approve the account before they can log in.`
-            : `${data.name} was added and can log in with username "${data.username}".`;
-        changed();
+        const button = form.querySelector('button[type="submit"]');
+        if (button) button.disabled = true;
+        pdpApi('accounts/create_staff.php', data).then(function (result) {
+            if (button) button.disabled = false;
+            if (!result.ok) return showFormMessage(msg, 'error', result.body.error || 'Could not add the account.');
+            form.reset();
+            showFormMessage(msg, 'success', result.body.account.status === 'pending'
+                ? `${data.name} was proposed. The admin has to approve the account before they can log in.`
+                : `${data.name} was added and can log in with ${data.email}.`);
+            changed();
+        });
     }
 
     // --- start ---
@@ -330,11 +264,7 @@ function pdpPeopleManager(options) {
             addAccount(addForm);
         });
     }
-    // Another tab (e.g. someone registering on the login page) changed the accounts
-    window.addEventListener('storage', function (e) {
-        if (e.key === 'registeredUsers' || e.key === 'pdpOrders' || e.key === 'pdpVehicles') render();
-    });
 
-    render();
-    return { render: render };
+    load();
+    return { render: load };
 }

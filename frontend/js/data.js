@@ -353,6 +353,30 @@ function pdpCurrentUser() {
 }
 
 const PDP_AUTH_API = '../../backend/api/auth/';
+const PDP_API = '../../backend/api/';
+
+// Calls a PHP endpoint with the login session. data = object -> POST as JSON, otherwise GET.
+// Always resolves to { ok, status, body } (body.error holds the message when ok is false).
+function pdpApi(path, data) {
+    const options = { credentials: 'same-origin', cache: 'no-store' };
+    if (data !== undefined) {
+        options.method = 'POST';
+        options.headers = { 'Content-Type': 'application/json' };
+        options.body = JSON.stringify(data);
+    }
+    return fetch(PDP_API + path, options).then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (body) {
+            return { ok: response.ok && body.success === true, status: response.status, body: body };
+        });
+    }).catch(function () {
+        return { ok: false, status: 0, body: { error: 'Could not reach the server. Is MAMP running?' } };
+    });
+}
+
+// "2026-12-08 14:26:11" (MySQL) -> readable date; Safari needs the "T" between date and time
+function pdpFormatDbDateTime(value) {
+    return pdpFormatDateTime(value ? String(value).replace(' ', 'T') : value);
+}
 
 function pdpLogout() {
     try { localStorage.removeItem('currentUser'); } catch (e) { /* storage blocked */ }
