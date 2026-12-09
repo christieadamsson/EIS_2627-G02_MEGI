@@ -345,13 +345,49 @@ const PDP_WARNING_DAYS = 30;                // documents expiring within 30 days
 // Vehicle status set by staff: courier sends 'Pending', staff sets 'Approved' or 'Rejected'
 const PDP_VEHICLE = { PENDING: 'Pending', APPROVED: 'Approved', REJECTED: 'Rejected' };
 
-// Logged-in user saved by login.js ({ name, role }) or null
+// Logged-in user saved by login.js ({ name, username, role }) or null.
+// Only a copy for the pages: the real login is the PHP session (backend/api/auth/),
+// and pdpVerifySession() below makes this copy match the server.
 function pdpCurrentUser() {
     try { return JSON.parse(localStorage.getItem('currentUser')); } catch (e) { return null; }
 }
 
+const PDP_AUTH_API = '../../backend/api/auth/';
+
 function pdpLogout() {
     try { localStorage.removeItem('currentUser'); } catch (e) { /* storage blocked */ }
+    // End the server session too. sendBeacon still arrives when the click opens another page.
+    try {
+        if (navigator.sendBeacon) navigator.sendBeacon(PDP_AUTH_API + 'logout.php');
+        else fetch(PDP_AUTH_API + 'logout.php', { method: 'POST', credentials: 'same-origin', keepalive: true });
+    } catch (e) { /* offline: the session ends when the browser closes */ }
+}
+
+// Asks the server who is really logged in (me.php) and fixes the browser copy if it differs:
+// logged out / disabled / session expired -> copy removed; logged in elsewhere -> copy updated.
+// When the copy changed the page reloads, so pdpGuardPage decides again with the right user.
+function pdpVerifySession() {
+    if (typeof fetch === 'undefined') return;
+    if (location.pathname.split('/').pop() === '1_login.html') return;   // the login page sets the copy itself
+    fetch(PDP_AUTH_API + 'me.php', { credentials: 'same-origin', cache: 'no-store' })
+        .then(function (response) {
+            if (response.status === 401) return null;
+            return response.json().then(function (body) { return body.success ? body.user : undefined; });
+        })
+        .then(function (user) {
+            if (user === undefined) return;   // server problem: leave the page as it is
+            const me = pdpCurrentUser();
+            if (me && user && me.username === user.username && me.role === user.role) {
+                if (me.name !== user.name) pdpSave('currentUser', Object.assign(me, { name: user.name }));
+                return;
+            }
+            if (user) pdpSave('currentUser', { name: user.name, username: user.username, role: user.role });
+            else { try { localStorage.removeItem('currentUser'); } catch (e) { /* storage blocked */ } }
+            const now = pdpCurrentUser();
+            const changed = (now && now.username) !== (me && me.username);
+            if (changed) location.reload();
+        })
+        .catch(function () { /* no server (opened as a file): nothing to check */ });
 }
 
 // =========================================
@@ -359,19 +395,22 @@ function pdpLogout() {
 // A page declares who may use it:  <body data-require-role="staff">  (several: "staff admin")
 // Anyone else (not logged in, wrong role, or account no longer active) sees a
 // message with a login link instead of the page.
-// Prototype only – in Sprint 2 the PHP backend checks the session (requireRole()).
+// This check uses the browser copy so the page shows at once; pdpVerifySession() then asks
+// the server, and the PHP endpoints check the session themselves before sending any data.
 // =========================================
 const PDP_ROLE_LABELS = { client: 'Client', courier: 'Courier', staff: 'Staff', admin: 'Admin' };
 const PDP_ROLE_PAGES = { client: '2_client.html', courier: '3_courier.html', staff: '5_staff.html', admin: '4_admin.html' };
 
 // =========================================
 // TEMPORARY master account for testing (master@pdp.pt / master123)
+// Switched OFF since the backend login (Sprint 2): the master account only existed in the
+// browser, not in the database, so it cannot log in any more.
 // While logged in as master, a "View as" menu in the header switches to ANY account
 // without a password, and pages for other roles switch automatically instead of
 // showing "No access". The session keeps master: true so you can always switch back.
 // To remove before handing in: set PDP_MASTER_ENABLED = false (or delete the account).
 // =========================================
-const PDP_MASTER_ENABLED = true;
+const PDP_MASTER_ENABLED = false;
 
 function pdpIsMasterSession() {
     const me = pdpCurrentUser();
@@ -440,10 +479,8 @@ function pdpSetupMasterSwitcher(group) {
 
 function pdpHasAccess(roles) {
     const me = pdpCurrentUser();
-    if (!me || roles.indexOf(me.role) === -1) return false;
-    // The account must still exist and be active (e.g. not disabled after logging in)
-    const account = pdpCurrentAccount();
-    return !!account && account.status === PDP_USER_STATUS.ACTIVE;
+    // Whether the account is still active is checked by the server (pdpVerifySession, me.php)
+    return !!me && roles.indexOf(me.role) !== -1;
 }
 
 function pdpGuardPage() {
@@ -453,13 +490,7 @@ function pdpGuardPage() {
     const roles = required.split(/\s+/);
     // TEMPORARY master: switch to a fitting account instead of "No access"
     if (!pdpHasAccess(roles) && pdpIsMasterSession()) pdpMasterSwitchFor(roles);
-    if (pdpHasAccess(roles)) {
-        // Staff may have renamed this account: page scripts read the name from the session
-        const me = pdpCurrentUser();
-        const account = pdpCurrentAccount();
-        if (account && me.name !== account.name) pdpSave('currentUser', Object.assign(me, { name: account.name }));
-        return true;
-    }
+    if (pdpHasAccess(roles)) return true;
 
     const me = pdpCurrentUser();
     const needed = roles.map(function (r) { return PDP_ROLE_LABELS[r] || r; }).join(' or ');
@@ -926,5 +957,6 @@ try {
     if (typeof document !== 'undefined' && document.body) {
         pdpGuardPage();
         pdpSetupLoginButton();
+        pdpVerifySession();
     }
 } catch (e) { console.warn('Access check failed', e); }

@@ -1,10 +1,28 @@
 // =========================================
 // Login & register page (1_login.html)
-// Needs data.js: all accounts are in ONE list (pdpGetUsers), the same list
-// the admin page (manages staff) and the staff page (manages couriers) change.
-// Prototype only: accounts are kept in the browser (localStorage),
-// passwords are not encrypted. A real backend replaces this in Sprint 2.
+// Sprint 2: accounts are in the database. The PHP backend (backend/api/auth/) checks the
+// password against a password_hash() value and keeps the login in a PHP session.
+// The browser only keeps a copy of {name, username, role} in localStorage ("currentUser")
+// so the pages know who is logged in; data.js checks that copy against the server (me.php).
 // =========================================
+
+const AUTH_API = '../../backend/api/auth/';
+
+// Sends JSON to an auth endpoint. Always resolves to {status, body}.
+function authPost(endpoint, data) {
+    return fetch(AUTH_API + endpoint, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+    }).then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (body) {
+            return { status: response.status, body: body };
+        });
+    }).catch(function () {
+        return { status: 0, body: { error: 'Could not reach the server. Is MAMP running?' } };
+    });
+}
 
 // Page each role is sent to after logging in
 const rolePages = {
@@ -23,19 +41,6 @@ const tabRegister = document.getElementById('tab-register');
 const message = document.getElementById('auth-msg');
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-
-// --- 1. Stored accounts ---
-
-function getAllUsers() {
-    return pdpGetUsers();
-}
-
-function findUserByEmail(email) {
-    return getAllUsers().find(function (user) {
-        return user.email.toLowerCase() === email.toLowerCase();
-    });
-}
 
 
 // --- 2. Messages and field errors ---
@@ -133,24 +138,23 @@ loginForm.addEventListener('submit', function (e) {
         return;
     }
 
-    const user = findUserByEmail(email);
-    if (!user || user.password !== password) {
-        showMessage('error', 'Email or password is incorrect.');
-        return;
-    }
+    // The server checks the password and the account status (pending / disabled)
+    const button = loginForm.querySelector('button[type="submit"]');
+    if (button) button.disabled = true;
+    authPost('login.php', { email: email, password: password }).then(function (result) {
+        if (button) button.disabled = false;
+        if (!result.body.success) {
+            passwordInput.value = '';
+            showMessage('error', result.body.error || 'Login failed. Please try again.');
+            return;
+        }
+        loggedIn(result.body.user);
+    });
+});
 
-    const approver = user.role === 'courier' ? 'a staff member' : 'an administrator';
-    if (user.status === PDP_USER_STATUS.PENDING) {
-        showMessage('error', 'Your account is waiting for approval by ' + approver + '.');
-        return;
-    }
-    if (user.status === PDP_USER_STATUS.DISABLED) {
-        showMessage('error', 'Your account has been disabled. Please contact ' + approver + '.');
-        return;
-    }
-
-    // Remember who is logged in, so other pages can use it later
-    localStorage.setItem('currentUser', JSON.stringify({ name: user.name, username: user.username, role: user.role, master: !!user.master }));
+function loggedIn(user) {
+    // Remember who is logged in, so the pages know it (the server keeps the real session)
+    pdpSave('currentUser', { name: user.name, username: user.username, role: user.role });
 
     showMessage('success', 'Welcome, ' + user.name + '! Opening the ' + roleNames[user.role] + ' page…');
     // Came from a link like 1_login.html?next=2_client.html#RR-1042 -> go back there,
@@ -160,7 +164,7 @@ loginForm.addEventListener('submit', function (e) {
     setTimeout(function () {
         window.location.href = target;
     }, 1200);
-});
+}
 
 
 // --- 5. Register ---
@@ -201,9 +205,6 @@ registerForm.addEventListener('submit', function (e) {
     } else if (!/^[A-Za-z0-9._]{3,20}$/.test(username)) {
         setFieldError(usernameInput, '3–20 characters: letters, numbers, dot or underscore.');
         valid = false;
-    } else if (getAllUsers().some(function (u) { return u.username.toLowerCase() === username.toLowerCase(); })) {
-        setFieldError(usernameInput, 'This username is already taken.');
-        valid = false;
     }
 
     if (email === '') {
@@ -211,9 +212,6 @@ registerForm.addEventListener('submit', function (e) {
         valid = false;
     } else if (!emailPattern.test(email)) {
         setFieldError(emailInput, 'Please enter a valid email address.');
-        valid = false;
-    } else if (findUserByEmail(email)) {
-        setFieldError(emailInput, 'An account with this email already exists.');
         valid = false;
     }
 
@@ -239,9 +237,6 @@ registerForm.addEventListener('submit', function (e) {
     } else if (!pdpIsValidCitizenCard(citizenCard)) {
         setFieldError(citizenCardInput, 'Use the format on your card, e.g. 12345678 9 ZZ4.');
         valid = false;
-    } else if (pdpCitizenCardTaken(citizenCard, null)) {
-        setFieldError(citizenCardInput, 'An account with this citizen card number already exists.');
-        valid = false;
     }
 
     if (role === '') {
@@ -252,8 +247,8 @@ registerForm.addEventListener('submit', function (e) {
     if (password === '') {
         setFieldError(passwordInput, 'Please choose a password.');
         valid = false;
-    } else if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
-        setFieldError(passwordInput, 'At least 8 characters, with letters and numbers.');
+    } else if (password.length < 8 || password.length > 72 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+        setFieldError(passwordInput, '8–72 characters, with letters and numbers.');
         valid = false;
     }
 
@@ -275,33 +270,36 @@ registerForm.addEventListener('submit', function (e) {
         return;
     }
 
-    // Clients can log in right away, couriers and staff need approval first
-    const newUser = {
-        name: name,
-        username: username,
-        email: email,
-        phone: phone,
-        nif: nif,
-        citizenCard: citizenCard,
-        password: password,
-        role: role,
-        status: role === 'client' ? 'active' : 'pending',
-        created_at: new Date().toISOString()
+    // The server checks everything again (and if the username, email or citizen card is taken),
+    // stores the password only as a hash, and decides the status:
+    // clients can log in right away, couriers and staff need approval first
+    const fieldInputs = {
+        name: nameInput, username: usernameInput, email: emailInput, phone: phoneInput, nif: nifInput,
+        citizen_card: citizenCardInput, role: roleInput, password: passwordInput
     };
+    const button = registerForm.querySelector('button[type="submit"]');
+    if (button) button.disabled = true;
+    authPost('register.php', {
+        name: name, username: username, email: email, phone: phone, nif: nif,
+        citizen_card: citizenCard, role: role, password: password
+    }).then(function (result) {
+        if (button) button.disabled = false;
+        if (!result.body.success) {
+            const input = fieldInputs[result.body.field];
+            if (input) setFieldError(input, result.body.error);
+            showMessage('error', input ? 'Please fix the highlighted fields.' : (result.body.error || 'Registration failed. Please try again.'));
+            return;
+        }
 
-    // Pending staff show up on the admin page, pending couriers on the staff page
-    const users = pdpGetUsers();
-    users.push(newUser);
-    pdpSaveUsers(users);
+        registerForm.reset();
+        showForm('login');
+        document.getElementById('login-email').value = email;
 
-    registerForm.reset();
-    showForm('login');
-    document.getElementById('login-email').value = email;
-
-    if (role === 'client') {
-        showMessage('success', 'Account created. You can log in now.');
-    } else {
-        const approver = role === 'courier' ? 'a staff member' : 'an administrator';
-        showMessage('success', 'Account created. ' + 'It must be approved by ' + approver + ' before you can log in.');
-    }
+        if (!result.body.needs_approval) {
+            showMessage('success', 'Account created. You can log in now.');
+        } else {
+            const approver = role === 'courier' ? 'a staff member' : 'an administrator';
+            showMessage('success', 'Account created. It must be approved by ' + approver + ' before you can log in.');
+        }
+    });
 });
