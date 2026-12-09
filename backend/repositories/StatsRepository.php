@@ -134,6 +134,30 @@ class StatsRepository
         return array_map('intval', array_column($stmt->fetchAll(), 'total', 'day'));
     }
 
+    // -------------------------------------------------------------- public homepage (spec §3)
+
+    /**
+     * Routes made today: created today (planned, running or finished), and how many of them are finished.
+     * ['created' => 3, 'completed' => 1]
+     */
+    public function routesToday(): array
+    {
+        $row = $this->db->query(
+            "SELECT COUNT(*) AS created, COALESCE(SUM(status = 'Completed'), 0) AS completed
+             FROM route
+             WHERE created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY"
+        )->fetch();
+        return ['created' => (int) $row['created'], 'completed' => (int) $row['completed']];
+    }
+
+    /** Couriers whose account is active (approved and not disabled). */
+    public function activeCouriers(): int
+    {
+        return (int) $this->db->query(
+            "SELECT COUNT(*) FROM courier c JOIN user u ON u.user_id = c.user_id WHERE u.account_status = 'active'"
+        )->fetchColumn();
+    }
+
     // -------------------------------------------------------------- who asks
 
     /** user_id of an ACTIVE admin with this username, or null. TODO(login): only needed until login exists. */

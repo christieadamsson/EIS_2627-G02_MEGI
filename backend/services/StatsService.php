@@ -39,6 +39,24 @@ class StatsService
         $this->repo = $repo ?? new StatsRepository();
     }
 
+    /**
+     * The numbers ANYONE may see, without logging in (spec §3): routes made today,
+     * number of couriers and vehicles by type. Only totals - no names, no orders, no money.
+     */
+    public function publicSummary(): array
+    {
+        $byType = array_map(fn ($r) => ['type' => $r['type_name'], 'total' => (int) $r['total']],
+                            $this->repo->approvedVehiclesByType());
+        return [
+            'routes_today' => $this->repo->routesToday(),
+            'couriers'     => $this->repo->activeCouriers(),
+            'vehicles'     => [
+                'total'   => array_sum(array_column($byType, 'total')),
+                'by_type' => $byType,
+            ],
+        ];
+    }
+
     /** Everything the admin dashboard shows, in one answer. */
     public function dashboard(int $adminId): array
     {

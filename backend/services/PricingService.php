@@ -6,10 +6,37 @@
 // Reusable by WP4 (RTO fee after re-weighting) and the admin dashboard.
 require_once __DIR__ . '/../repositories/PricingRepository.php';
 
+/** Business error with the HTTP code the API should answer with (same idea as the other services). */
+class PricingException extends RuntimeException
+{
+    public function __construct(string $message, private int $httpCode = 400, private string $field = '')
+    {
+        parent::__construct($message);
+    }
+
+    public function getHttpCode(): int
+    {
+        return $this->httpCode;
+    }
+
+    /** Name of the wrong field (fee_base, rate_km, rate_kg), so the page can mark it. */
+    public function getField(): string
+    {
+        return $this->field;
+    }
+}
+
 class PricingService
 {
     /** kg per m³ (= L × W × H in cm ÷ 5000), spec §5.1 */
     public const VOLUMETRIC_FACTOR = 200;
+
+    /** Highest value the admin may set (same limits as the form on 4_admin.html). */
+    public const LIMITS = [
+        'fee_base' => ['label' => 'Base fee',    'max' => 1000],
+        'rate_km'  => ['label' => 'Rate per km', 'max' => 100],
+        'rate_kg'  => ['label' => 'Rate per kg', 'max' => 100],
+    ];
 
     private PricingRepository $repo;
 
@@ -26,6 +53,55 @@ class PricingService
             throw new RuntimeException('pricing_config has no rates (import schema.sql)');
         }
         return $rates;
+    }
+
+    /** The rates plus when / by whom they were last changed - for the admin form and the client's price preview. */
+    public function current(): array
+    {
+        $info = $this->repo->getChangeInfo();
+        return $this->rates() + [
+            'updated_at' => $info['updated_at'] ?? null,
+            'updated_by' => $info['updated_by'] ?? null,
+        ];
+    }
+
+    /**
+     * The admin changes the prices (spec §5 user story). Only new orders use them:
+     * every existing order keeps the price it was created (and paid) with.
+     * $input: ['fee_base' => 2.5, 'rate_km' => 0.4, 'rate_kg' => 0.3] (numbers or numeric strings)
+     */
+    public function updateRates(int $adminId, array $input): array
+    {
+        if (!$this->repo->isActiveAdmin($adminId)) {
+            throw new PricingException('Only an active admin can change the prices', 403);
+        }
+        $values = [];
+        foreach (self::LIMITS as $field => $limit) {
+            $values[$field] = $this->amount($input[$field] ?? null, $field, $limit['label'], $limit['max']);
+        }
+        if (!$this->repo->updateRates($values['fee_base'], $values['rate_km'], $values['rate_kg'], $adminId)) {
+            throw new RuntimeException('pricing_config has no rates (import schema.sql)');
+        }
+        return $this->current();
+    }
+
+    /** A money amount from 0 to $max with at most 2 decimals, returned as an exact string ("2.50"). */
+    private function amount(mixed $value, string $field, string $label, int $max): string
+    {
+        if (is_string($value)) {
+            $value = str_replace(',', '.', trim($value));
+        }
+        if (is_float($value) || is_int($value)) {
+            // JSON numbers: 0.4 must stay 0.4 (not 0.40000000000000002)
+            $value = rtrim(rtrim(number_format((float) $value, 6, '.', ''), '0'), '.');
+        }
+        if (!is_string($value) || !preg_match('/^\d+(\.\d{1,2})?$/', $value)) {
+            throw new PricingException($label . ' must be a number with at most 2 decimals (cents)', 400, $field);
+        }
+        if ((float) $value > $max) {
+            throw new PricingException($label . ' must be between €0 and €' . $max, 400, $field);
+        }
+        return number_format((float) $value, 2, '.', '');
     }
 
     /**

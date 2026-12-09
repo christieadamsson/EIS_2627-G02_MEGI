@@ -430,7 +430,9 @@
     }
 
     // --- 2c. Pricing (spec §5): the admin sets base fee, rate per km and rate per kg ---
-    // New prices only apply to NEW orders; existing orders keep the price they were created with.
+    // Saved in the database (pricing_config) through POST backend/api/pricing/update.php - the server
+    // prices every new order with these rates. New prices only apply to NEW orders; existing orders
+    // keep the price they were created with. Without the PHP server the form works on the browser copy.
 
     function setupPricing() {
         const form = document.getElementById('pricing-form');
@@ -475,6 +477,8 @@
             renderExample();
         }
 
+        let backendPricing = false;   // true once the rates came from the database
+
         function renderUpdated() {
             const saved = pdpGetPricing();
             document.getElementById('pricing-updated').textContent = saved.updatedAt
@@ -502,16 +506,59 @@
                 msg.textContent = 'Only a logged-in admin can change prices.';
                 return;
             }
-            const me = pdpCurrentUser();
-            pdpSavePricing(rates, me ? me.name : 'Admin');
-            fill(pdpGetPricing());
-            renderUpdated();
-            msg.className = 'profile-msg profile-msg-success';
-            msg.textContent = 'Prices saved. New orders use them from now on.';
+            if (!backendPricing) {
+                // Prototype mode (no PHP server): browser copy only
+                const me = pdpCurrentUser();
+                pdpSavePricing(rates, me ? me.name : 'Admin');
+                fill(pdpGetPricing());
+                renderUpdated();
+                msg.className = 'profile-msg profile-msg-success';
+                msg.textContent = 'Prices saved in this browser only (no server). New orders here use them.';
+                return;
+            }
+            const button = form.querySelector('button[type=submit]');
+            button.disabled = true;
+            fetch(PDP_PRICING_API + 'update.php', {
+                method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify({ fee_base: rates.feeBase, rate_km: rates.rateKm, rate_kg: rates.rateKg })
+            })
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+                    if (!data.success) {
+                        const names = { fee_base: 'feeBase', rate_km: 'rateKm', rate_kg: 'rateKg' };
+                        if (data.field && names[data.field]) form.elements[names[data.field]].focus();
+                        throw new Error(data.error || 'The prices could not be saved.');
+                    }
+                    pdpSave('pdpPricing', pdpPricingFromDb(data.pricing));   // browser copy = database
+                    fill(pdpGetPricing());
+                    renderUpdated();
+                    msg.className = 'profile-msg profile-msg-success';
+                    msg.textContent = 'Prices saved in the database. New orders use them from now on.';
+                })
+                .catch(function (error) {
+                    msg.className = 'profile-msg profile-msg-error';
+                    msg.textContent = error.message === 'Failed to fetch' ? 'The server could not be reached.' : error.message;
+                })
+                .finally(function () { button.disabled = false; });
         });
 
         fill(pdpGetPricing());
         renderUpdated();
+        // The real rates come from the database (the browser copy may be old)
+        fetch(PDP_PRICING_API + 'rates.php', { credentials: 'same-origin', cache: 'no-store' })
+            .then(function (response) {
+                if ((response.headers.get('Content-Type') || '').indexOf('application/json') === -1) throw new Error('no-backend');
+                return response.json();
+            })
+            .then(function (data) {
+                if (!data.success) throw new Error('no-backend');
+                backendPricing = true;
+                pdpSave('pdpPricing', pdpPricingFromDb(data.pricing));
+                fill(pdpGetPricing());
+                renderUpdated();
+            })
+            .catch(function () { /* prototype mode: keep the browser copy */ });
     }
 
     // --- 3. Start ---

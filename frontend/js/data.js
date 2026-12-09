@@ -253,6 +253,34 @@ function pdpSavePricing(rates, byName) {
     });
 }
 
+// Spec §5: the rates live in the database (pricing_config). This copies them into the browser so the
+// price preview (client page) and the admin form show the same numbers the server charges.
+// Without the PHP server (Live Server / file) the last copy - or the spec defaults - is used.
+const PDP_PRICING_API = '../../backend/api/pricing/';
+
+function pdpPricingFromDb(p) {
+    return {
+        feeBase: Number(p.fee_base), rateKm: Number(p.rate_km), rateKg: Number(p.rate_kg),
+        updatedAt: p.updated_at ? String(p.updated_at).replace(' ', 'T') : null,
+        updatedBy: p.updated_by || null
+    };
+}
+
+// Promise -> the current rates (also saved as the browser copy that pdpGetPricing() reads)
+function pdpLoadPricing() {
+    return fetch(PDP_PRICING_API + 'rates.php', { credentials: 'same-origin', cache: 'no-store' })
+        .then(function (response) {
+            if ((response.headers.get('Content-Type') || '').indexOf('application/json') === -1) throw new Error('no-backend');
+            return response.json();
+        })
+        .then(function (data) {
+            if (!data.success) throw new Error(data.error || 'no-backend');
+            pdpSave('pdpPricing', pdpPricingFromDb(data.pricing));
+            return pdpGetPricing();
+        })
+        .catch(function () { return pdpGetPricing(); });
+}
+
 function pdpRoundMoney(value) {
     return Math.round(value * 100) / 100;
 }

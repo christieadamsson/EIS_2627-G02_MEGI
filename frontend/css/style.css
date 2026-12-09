@@ -316,6 +316,33 @@ main {
     text-transform: uppercase;
 }
 
+/* Spec §3 public numbers: small second line and the "vehicles by type" list */
+.overview-metric-detail {
+    color: #94a3b8;
+    font-size: 12px;
+}
+
+.overview-metric-types {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 16px;
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+    color: #334155;
+}
+
+.overview-metric-types li {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.overview-metric-types strong {
+    color: #0b6bcb;
+}
+
 @media (max-width: 850px) {
     .overview-metrics-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
