@@ -9,6 +9,6 @@ require_once __DIR__ . '/_common.php';
 
 requireMethod('GET');
 $service = new StatsService();
-$adminId = currentAdminId($service);
+$adminId = currentAdminId();
 
 handle('stats', fn () => ['stats' => $service->dashboard($adminId)]);

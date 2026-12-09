@@ -53,3 +53,16 @@ Admin dashboard - spec §6 Backoffice analytics (api/admin/, JSON {success, stat
   Only an active admin. The page (frontend/js/admin.js) only displays the numbers - every count/sum is SQL.
   Rules: services/StatsService.php   SQL: repositories/StatsRepository.php   needs all 5 SQL scripts imported
   Who: session user_id, or (until login is wired) header X-Demo-User: admin. TODO(login).
+
+CSV import / export - spec §6 (api/admin/, admin only, card "CSV import / export" on 4_admin.html)
+  GET  export.php?table=users|staff|vehicles|orders     download as .csv (UTF-8; never the password hash;
+                                                        text starting with = + - @ gets a ' so Excel runs no formula)
+  GET  export.php?table=...&template=1                  empty file with the columns an import needs
+  POST import.php   multipart: table, file (.csv, max 1 MB, 200 rows / 50 orders, comma or semicolon)
+                    -> {success:true, imported: n}  or  {success:false, error, errors:["Line 4: ...", ...]}
+  GET  csv_columns.php                                  required/optional columns per table (shown on the page)
+  All or nothing: the whole file is checked and saved in ONE transaction - one wrong row, nothing is saved.
+  Same checks as the website forms; passwords are hashed (password_hash); admin accounts cannot be imported;
+  orders go through OrderService (server-side price, 'Awaiting Payment'). Columns are matched by name, so an
+  export can be imported again (orders: volume_m3 instead of the three sizes is accepted).
+  Rules: services/CsvService.php   SQL: repositories/CsvRepository.php   Samples: database/csv_samples/

@@ -72,6 +72,55 @@
         </div>
       </section>
   
+      <!-- Spec §6: CSV import (seed initial data) and export (backend/api/admin/import.php, export.php; admin.js) -->
+      <section class="card" id="csv-card">
+        <h2>CSV IMPORT / EXPORT</h2>
+        <p class="pricing-formula">Seed initial data (users, staff, vehicles, orders) from a .csv file, or download the
+          current data as .csv. An import is all or nothing: if any row is wrong, nothing is saved.</p>
+        <div class="csv-grid">
+          <form id="csv-export-form" class="csv-box" novalidate>
+            <h3 class="kpi-group-title">Export</h3>
+            <div class="profile-field">
+              <label for="csv-export-table">Data to download</label>
+              <select id="csv-export-table" name="table">
+                <option value="users">Users (all accounts, no passwords)</option>
+                <option value="staff">Staff</option>
+                <option value="vehicles">Vehicles</option>
+                <option value="orders">Orders</option>
+              </select>
+            </div>
+            <div class="profile-actions">
+              <button type="submit" class="btn-save">Download CSV</button>
+              <span class="profile-msg" id="csv-export-msg" role="status"></span>
+            </div>
+          </form>
+
+          <form id="csv-import-form" class="csv-box" novalidate>
+            <h3 class="kpi-group-title">Import</h3>
+            <div class="profile-field">
+              <label for="csv-import-table">Import into</label>
+              <select id="csv-import-table" name="table">
+                <option value="users">Users (clients, couriers, staff)</option>
+                <option value="staff">Staff</option>
+                <option value="vehicles">Vehicles</option>
+                <option value="orders">Orders</option>
+              </select>
+            </div>
+            <div class="profile-field">
+              <label for="csv-import-file">CSV file (UTF-8, comma or semicolon)</label>
+              <input type="file" id="csv-import-file" name="file" accept=".csv,text/csv" required>
+            </div>
+            <p class="csv-columns" id="csv-columns"></p>
+            <div class="profile-actions">
+              <button type="submit" class="btn-save" id="csv-import-btn">Import</button>
+              <button type="button" class="btn-edit" id="csv-template-btn">Download template</button>
+              <span class="profile-msg" id="csv-import-msg" role="status"></span>
+            </div>
+            <ul class="csv-errors" id="csv-errors"></ul>
+          </form>
+        </div>
+      </section>
+
       <!-- Spec §5: the admin defines the price of orders (admin.js setupPricing) -->
       <section class="card">
         <h2>Pricing</h2>

@@ -1,0 +1,4 @@
+name,username,email,phone,nif,citizen_card,role,account_status,password
+Diana Dias,diana,diana@pdp.pt,912000012,500000012,100000123ZZ3,client,active,diana1234
+Duarte Driver,duarte,duarte@pdp.pt,912000013,500000013,100000134ZZ4,courier,active,duarte1234
+Pedro Novo,pedro,pedro.novo@pdp.pt,912000007,500000007,100000077ZZ7,courier,pending,pedro1234

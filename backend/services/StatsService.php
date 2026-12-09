@@ -99,6 +99,12 @@ class StatsService
         return $this->repo->activeAdminIdByUsername($username);
     }
 
+    /** Is this user an active admin? (used by every admin endpoint) */
+    public function isAdmin(int $userId): bool
+    {
+        return $this->repo->isActiveAdmin($userId);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     /** Accounts per role: ['courier' => ['active' => 4, 'pending' => 0, 'disabled' => 0], ...] */

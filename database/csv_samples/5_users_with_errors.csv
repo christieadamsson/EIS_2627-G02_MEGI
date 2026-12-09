@@ -1,0 +1,6 @@
+name,username,email,phone,nif,citizen_card,role,account_status,password
+Good Person,goodperson,good@pdp.pt,912000020,500000020,100000200ZZ0,client,active,good12345
+Bad Email,bademail,not-an-email,912000021,500000021,100000211ZZ1,client,active,bad123456
+Taken Name,courier,taken@pdp.pt,912000022,500000022,100000222ZZ2,courier,active,taken1234
+Short Password,shortpw,short@pdp.pt,912000023,500000023,100000233ZZ3,client,active,abc1
+Sneaky Admin,sneaky,sneaky@pdp.pt,912000024,500000024,100000244ZZ4,admin,active,sneaky123

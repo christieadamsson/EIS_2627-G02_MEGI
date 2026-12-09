@@ -1,0 +1,4 @@
+client_username,recipient_name,delivery_address,description,category,weight_kg,length_cm,width_cm,height_cm,origin_lat,origin_lon,dest_lat,dest_lon
+client,Marta Sousa,"Rua de Santa Catarina 120, Porto",Box of books,Other,6,40,30,25,41.178000,-8.598000,41.149000,-8.606000
+diana,Rui Costa,"Avenida da Boavista 800, Porto",Phone charger,Electronics,0.3,15,10,5,41.178000,-8.598000,41.157000,-8.629000
+diana,Ana Pinto,"Rua do Almada 45, Porto",Winter coat,Clothing,1.5,50,40,10,41.178000,-8.598000,41.150000,-8.612000

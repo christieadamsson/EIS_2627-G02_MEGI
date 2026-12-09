@@ -28,6 +28,11 @@ class Database
     public static function transaction(callable $work): mixed
     {
         $pdo = self::get();
+        // Already inside a transaction (e.g. a CSV import that creates many orders):
+        // the outer transaction decides - one commit, or one rollback for everything.
+        if ($pdo->inTransaction()) {
+            return $work();
+        }
         $pdo->beginTransaction();
         try {
             $result = $work();

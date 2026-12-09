@@ -17,7 +17,15 @@
 (function () {
     const DAY = 24 * 60 * 60 * 1000;
     const WARNING_DAYS = 30;
-    const STATS_API = '../../backend/api/admin/stats.php';
+    const ADMIN_API = '../../backend/api/admin/';
+    const STATS_API = ADMIN_API + 'stats.php';
+
+    // TEMPORARY until the backend login exists: tell PHP which demo admin this is (like WP1–WP4).
+    // TODO(login): remove the X-Demo-User header – PHP will use the session instead.
+    function demoHeaders() {
+        const me = pdpCurrentUser();
+        return { 'X-Demo-User': me && me.username ? me.username : '' };
+    }
 
     // --- 1. Helpers ---
 
@@ -274,14 +282,11 @@
         setSource(reason, true);
     }
 
-    // TEMPORARY until the backend login exists: tell PHP which demo admin this is (like WP1–WP4).
-    // TODO(login): remove the X-Demo-User header – PHP will use the session instead.
     function loadDashboard() {
-        const me = pdpCurrentUser();
         fetch(STATS_API, {
             cache: 'no-store',
             credentials: 'same-origin',
-            headers: { 'X-Demo-User': me && me.username ? me.username : '' }
+            headers: demoHeaders()
         }).then(function (res) {
             const type = res.headers.get('Content-Type') || '';
             if (type.indexOf('application/json') === -1) throw new Error('no-backend');
@@ -297,6 +302,131 @@
             renderPrototypeDashboard('Browser prototype numbers: open the site through MAMP/XAMPP with the cms database ' +
                 'imported to see the live dashboard.');
         });
+    }
+
+    // --- 2b''. CSV import / export (spec §6) ---
+    // The browser only sends the file and shows the answer: reading, checking and saving every row
+    // happens in PHP (CsvService.php), in one transaction.
+
+    function setupCsv() {
+        const exportForm = document.getElementById('csv-export-form');
+        const importForm = document.getElementById('csv-import-form');
+        if (!exportForm || !importForm) return;
+        const exportMsg = document.getElementById('csv-export-msg');
+        const importMsg = document.getElementById('csv-import-msg');
+        const errorList = document.getElementById('csv-errors');
+        const columnsBox = document.getElementById('csv-columns');
+        const importBtn = document.getElementById('csv-import-btn');
+        let columns = null;   // {users: {required, optional}, ...} from csv_columns.php
+
+        function say(el, type, text) {
+            el.className = 'profile-msg' + (type ? ' profile-msg-' + type : '');
+            el.textContent = text;
+        }
+
+        function noBackend() {
+            say(exportMsg, 'error', 'Needs the PHP backend (MAMP/XAMPP).');
+            columnsBox.textContent = 'CSV import and export need the PHP backend and the cms database.';
+            exportForm.querySelectorAll('button, select').forEach(function (el) { el.disabled = true; });
+            importForm.querySelectorAll('button, select, input').forEach(function (el) { el.disabled = true; });
+        }
+
+        function showColumns() {
+            const table = importForm.elements.table.value;
+            if (!columns || !columns[table]) return;
+            const c = columns[table];
+            const code = function (list) { return list.map(function (n) { return '<code>' + escapeHtml(n) + '</code>'; }).join(' '); };
+            columnsBox.innerHTML = 'Columns (first line of the file): ' + code(c.required) +
+                (c.optional.length ? '<br>Optional: ' + code(c.optional) : '') +
+                (table === 'orders' ? '<br>Give either the three sizes in cm or <code>volume_m3</code>. Orders start as "Awaiting Payment".' : '') +
+                (table === 'users' ? '<br>role = client, courier or staff. Passwords are hashed on import.' : '');
+        }
+
+        // A CSV comes back as a file; an error comes back as JSON
+        function download(url, msgEl) {
+            say(msgEl, '', 'Preparing…');
+            fetch(url, { cache: 'no-store', credentials: 'same-origin', headers: demoHeaders() })
+                .then(function (res) {
+                    const type = res.headers.get('Content-Type') || '';
+                    if (type.indexOf('text/csv') !== -1) {
+                        const match = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
+                        return res.blob().then(function (blob) {
+                            const link = document.createElement('a');
+                            link.href = URL.createObjectURL(blob);
+                            link.download = match ? match[1] : 'export.csv';
+                            document.body.appendChild(link);
+                            link.click();
+                            link.remove();
+                            setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+                            say(msgEl, 'success', 'Downloaded ' + link.download);
+                        });
+                    }
+                    if (type.indexOf('application/json') === -1) throw new Error('no-backend');
+                    return res.json().then(function (data) { say(msgEl, 'error', data.error || 'Download failed'); });
+                })
+                .catch(function () { say(msgEl, 'error', 'The server could not be reached.'); });
+        }
+
+        exportForm.addEventListener('submit', function (e) {
+            e.preventDefault();
+            download(ADMIN_API + 'export.php?table=' + encodeURIComponent(exportForm.elements.table.value), exportMsg);
+        });
+
+        document.getElementById('csv-template-btn').addEventListener('click', function () {
+            download(ADMIN_API + 'export.php?template=1&table=' + encodeURIComponent(importForm.elements.table.value), importMsg);
+        });
+
+        importForm.elements.table.addEventListener('change', function () {
+            showColumns();
+            say(importMsg, '', '');
+            errorList.innerHTML = '';
+        });
+
+        importForm.addEventListener('submit', function (e) {
+            e.preventDefault();
+            errorList.innerHTML = '';
+            const file = importForm.elements.file.files[0];
+            if (!file) { say(importMsg, 'error', 'Choose a .csv file first.'); return; }
+            if (!/\.csv$/i.test(file.name)) { say(importMsg, 'error', 'Only .csv files can be imported.'); return; }
+
+            const body = new FormData();
+            body.append('table', importForm.elements.table.value);
+            body.append('file', file);
+            importBtn.disabled = true;
+            say(importMsg, '', 'Importing… (checking every row)');
+
+            fetch(ADMIN_API + 'import.php', { method: 'POST', credentials: 'same-origin', headers: demoHeaders(), body: body })
+                .then(function (res) {
+                    const type = res.headers.get('Content-Type') || '';
+                    if (type.indexOf('application/json') === -1) throw new Error('no-backend');
+                    return res.json();
+                })
+                .then(function (data) {
+                    if (data.success) {
+                        say(importMsg, 'success', 'Imported ' + data.imported + ' row(s) into ' + data.table + '.');
+                        importForm.elements.file.value = '';
+                        loadDashboard();   // the KPIs change with the new data
+                        return;
+                    }
+                    say(importMsg, 'error', data.error);
+                    errorList.innerHTML = (data.errors || []).map(function (msg) { return '<li>' + escapeHtml(msg) + '</li>'; }).join('');
+                })
+                .catch(function () { say(importMsg, 'error', 'The server could not be reached – nothing was imported.'); })
+                .then(function () { importBtn.disabled = false; });
+        });
+
+        fetch(ADMIN_API + 'csv_columns.php', { cache: 'no-store', credentials: 'same-origin', headers: demoHeaders() })
+            .then(function (res) {
+                const type = res.headers.get('Content-Type') || '';
+                if (type.indexOf('application/json') === -1) throw new Error('no-backend');
+                return res.json();
+            })
+            .then(function (data) {
+                if (!data.success) { columnsBox.textContent = data.error; return; }
+                columns = data.tables;
+                showColumns();
+            })
+            .catch(noBackend);
     }
 
     // --- 2c. Pricing (spec §5): the admin sets base fee, rate per km and rate per kg ---
@@ -388,7 +518,10 @@
 
     document.addEventListener('DOMContentLoaded', function () {
         // Not a logged-in admin: data.js already shows "No access", so do not ask the backend
-        if (pdpHasAccess(['admin'])) loadDashboard();
+        if (pdpHasAccess(['admin'])) {
+            loadDashboard();
+            setupCsv();
+        }
         setupPricing();
         // The admin manages staff accounts; every change reloads the KPIs
         pdpPeopleManager({

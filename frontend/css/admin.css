@@ -58,6 +58,57 @@
 
 .data-source-warn { color: #7a4b00; }
 
+/* CSV import / export (admin.js) */
+.csv-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 20px;
+}
+
+.csv-box {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px;
+    border-radius: 12px;
+    background-color: #f8fafc;
+    border: 1px solid #e1e8ed;
+}
+
+.csv-box .kpi-group-title { margin-bottom: 0; }
+
+.csv-box input[type="file"] {
+    padding: 8px;
+    background-color: #fff;
+}
+
+.csv-columns {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #5e6c84;
+}
+
+.csv-columns code {
+    font-size: 12px;
+    background-color: #eef2f7;
+    padding: 1px 4px;
+    border-radius: 4px;
+}
+
+.csv-errors {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 13px;
+    color: #b42318;
+}
+
+.csv-errors:empty { display: none; }
+
+@media (max-width: 800px) {
+    .csv-grid { grid-template-columns: 1fr; }
+}
+
 /* Deliveries chart (admin.js) */
 .chart-total {
     margin: 0 0 4px;
