@@ -40,9 +40,10 @@
     </section>
   
     <main class="dashboard">
-      <!-- Operational KPIs, calculated from the live data (admin.js) -->
+      <!-- Spec §6 analytics dashboard: live from the database (backend/api/admin/stats.php, admin.js) -->
       <section class="card">
         <h2>OPERATIONAL KPIs</h2>
+        <p class="data-source" id="kpi-source" role="status"></p>
         <div class="kpi-groups" id="kpi-container">
         </div>
       </section>
@@ -52,6 +53,22 @@
         <h2>DELIVERIES – LAST 7 DAYS</h2>
         <p class="chart-total" id="chart-total"></p>
         <div class="bar-chart" id="chart-container">
+        </div>
+      </section>
+
+      <!-- Spec §6: gains by month (successful payments, incl. WP4 RTO fees) -->
+      <section class="card">
+        <h2>GAINS BY MONTH</h2>
+        <p class="chart-total" id="gains-total"></p>
+        <div class="bar-chart" id="gains-chart">
+        </div>
+      </section>
+
+      <!-- Spec §6: number of vehicles by type (approved vehicles) -->
+      <section class="card">
+        <h2>VEHICLES BY TYPE</h2>
+        <p class="chart-total" id="types-total"></p>
+        <div class="bar-chart" id="types-chart">
         </div>
       </section>
   

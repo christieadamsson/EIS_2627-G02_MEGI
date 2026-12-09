@@ -45,3 +45,11 @@ WP4 - Re-weighting & Return to Origin (api/rto/, all answer JSON {success, data 
   GET  routes/state.php    + "rto": {on_hold: [...], weighed: [...]}     GET orders/mine.php  + "rto": [...]
   Fee = (MAX(real kg, m3 x 200) - MAX(declared kg, m3 x 200)) x rate_kg + distance origin->destination x rate_km
   Rules: services/RtoService.php   SQL: repositories/RtoRepository.php   DB: database/wp4_reweighing.sql
+
+Admin dashboard - spec §6 Backoffice analytics (api/admin/, JSON {success, stats | error})
+  GET  stats.php      orders by status, gains by month (last 6), total gains, average delivery time
+                      (accepted -> delivered), RTO incident rate (RTO / weighed orders, WP4), accounts per
+                      role and status, approved vehicles by type, document alerts, deliveries of the last 7 days
+  Only an active admin. The page (frontend/js/admin.js) only displays the numbers - every count/sum is SQL.
+  Rules: services/StatsService.php   SQL: repositories/StatsRepository.php   needs all 5 SQL scripts imported
+  Who: session user_id, or (until login is wired) header X-Demo-User: admin. TODO(login).

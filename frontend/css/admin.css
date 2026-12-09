@@ -49,6 +49,15 @@
     .kpi-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 }
 
+/* Where the dashboard numbers come from (database or browser prototype) */
+.data-source {
+    margin: -4px 0 14px;
+    font-size: 13px;
+    color: #5e6c84;
+}
+
+.data-source-warn { color: #7a4b00; }
+
 /* Deliveries chart (admin.js) */
 .chart-total {
     margin: 0 0 4px;

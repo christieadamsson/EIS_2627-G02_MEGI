@@ -1,14 +1,23 @@
 // =========================================
-// Admin panel (4_admin.html) – operational KPIs + managing STAFF
-// Reads the same localStorage lists as the other pages:
+// Admin panel (4_admin.html) – analytics dashboard + managing STAFF
+//
+// Dashboard (spec §6): live from the database through GET backend/api/admin/stats.php
+//   orders by state, gains by month, delivery speed, RTO incident rate,
+//   active couriers, vehicles by type, deliveries of the last 7 days.
+//   The page only DISPLAYS these numbers – every count/sum is done in SQL (StatsRepository.php).
+//   Opened without the PHP server (Live Server / file), it falls back to the Sprint 1 prototype
+//   numbers from localStorage, like the courier page does.
+//
+// Still from localStorage (not on the database yet):
 //   "registeredUsers" -> all accounts (data.js). The admin approves, edits,
 //                        disables and removes staff (shared component in people.js).
-//   "pdpOrders"       -> orders shared with client/courier pages (data.js)
-//   "pdpVehicles"     -> vehicles audited by staff (data.js, staff.js)
+//   "pdpOrders"       -> orders shared with client/courier pages (data.js) – prototype fallback only
+//   "pdpVehicles"     -> vehicles audited by staff (data.js, staff.js) – prototype fallback only
 // =========================================
 (function () {
     const DAY = 24 * 60 * 60 * 1000;
     const WARNING_DAYS = 30;
+    const STATS_API = '../../backend/api/admin/stats.php';
 
     // --- 1. Helpers ---
 
@@ -77,10 +86,14 @@
     }
 
     function renderKpis() {
+        renderKpiGroups(calculateKpis());
+    }
+
+    function renderKpiGroups(groups) {
         const container = document.getElementById('kpi-container');
         if (!container) return;
 
-        container.innerHTML = calculateKpis().map(function (group) {
+        container.innerHTML = groups.map(function (group) {
             return `
                 <div class="kpi-group">
                     <h3 class="kpi-group-title">${group.group}</h3>
@@ -135,6 +148,155 @@
                     <span class="bar-day">${d.label}</span>
                 </div>`;
         }).join('');
+    }
+
+    // --- 2b'. Dashboard from the database (spec §6) ---
+
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text == null ? '' : String(text);
+        return div.innerHTML;
+    }
+
+    // One bar chart, using the same look as the deliveries chart. items: [{label, value, shown, title}]
+    function renderBars(containerId, items) {
+        const container = document.getElementById(containerId);
+        if (!container) return;
+        const max = Math.max.apply(null, items.map(function (i) { return i.value; }).concat([0]));
+        container.innerHTML = items.map(function (i) {
+            const height = max > 0 ? (i.value / max) * 100 : 0;
+            return `
+                <div class="bar-group" title="${escapeHtml(i.title)}">
+                    <span class="bar-count">${escapeHtml(i.shown)}</span>
+                    <div class="bar ${i.value === 0 ? 'bar-zero' : ''}" style="--bar-height: ${height}%;"></div>
+                    <span class="bar-day">${escapeHtml(i.label)}</span>
+                </div>`;
+        }).join('');
+    }
+
+    // 684 -> "11 h 24 min"
+    function formatMinutes(minutes) {
+        if (minutes == null) return '–';
+        const h = Math.floor(minutes / 60);
+        const m = minutes % 60;
+        if (h >= 24) return Math.floor(h / 24) + ' d ' + (h % 24) + ' h';
+        return h > 0 ? h + ' h ' + m + ' min' : m + ' min';
+    }
+
+    function setSource(text, warn) {
+        const el = document.getElementById('kpi-source');
+        if (!el) return;
+        el.className = 'data-source' + (warn ? ' data-source-warn' : '');
+        el.textContent = text;
+    }
+
+    // The KPI boxes, built from the backend's numbers (no counting here)
+    function databaseKpis(s) {
+        const st = s.orders.by_status;
+        const people = s.people;
+        const docs = s.vehicles.documents;
+        const now = s.revenue.by_month[s.revenue.by_month.length - 1];
+        return [
+            { group: 'Orders', items: [
+                { title: 'Orders in system', value: s.orders.total },
+                { title: 'Delivered', value: st['Completed'] || 0 },
+                { title: 'In transit', value: st['In Progress'] || 0 },
+                { title: 'Accepted, not picked up', value: st['Initiated'] || 0 },
+                { title: 'Waiting for a courier', value: st['Pending'] || 0, warn: (st['Pending'] || 0) > 0, note: 'paid, in the dispatch queue' },
+                { title: 'Awaiting payment', value: st['Awaiting Payment'] || 0 },
+                { title: 'On RTO hold', value: st['RTO Hold'] || 0, warn: (st['RTO Hold'] || 0) > 0 },
+                { title: 'Returned to origin', value: st['Returned'] || 0 }
+            ] },
+            { group: 'Performance', items: [
+                { title: 'Gains this month', value: pdpFormatEuro(now ? now.total : 0) },
+                { title: 'Gains in total', value: pdpFormatEuro(s.revenue.total), note: 'all successful payments' },
+                { title: 'Average delivery time', value: formatMinutes(s.delivery_speed.avg_minutes), note: 'from accepted to delivered' },
+                { title: 'RTO incident rate', value: s.rto.rate_pct == null ? '–' : s.rto.rate_pct + '%',
+                  note: s.rto.rto + ' of ' + s.rto.weighed + ' weighed order(s)', warn: s.rto.rto > 0 }
+            ] },
+            { group: 'Fleet', items: [
+                { title: 'Approved vehicles', value: s.vehicles.approved },
+                { title: 'Vehicles to review', value: s.vehicles.pending, warn: s.vehicles.pending > 0 },
+                { title: 'Expired documents', value: docs.expired, danger: docs.expired > 0 },
+                { title: 'Expiring in ' + s.vehicles.warning_days + ' days', value: docs.expiring, warn: docs.expiring > 0 }
+            ] },
+            { group: 'People', items: [
+                { title: 'Active couriers', value: people.courier.active },
+                { title: 'Couriers to approve', value: people.courier.pending, warn: people.courier.pending > 0 },
+                { title: 'Active staff', value: people.staff.active, note: people.staff.disabled ? people.staff.disabled + ' disabled' : '' },
+                { title: 'Staff to approve', value: people.staff.pending, warn: people.staff.pending > 0 },
+                { title: 'Clients', value: people.client.active }
+            ] }
+        ];
+    }
+
+    function renderDatabaseDashboard(s) {
+        renderKpiGroups(databaseKpis(s));
+
+        const days = s.deliveries_by_day;
+        const delivered = days.reduce(function (sum, d) { return sum + d.total; }, 0);
+        document.getElementById('chart-total').textContent = delivered + ' order(s) delivered in the last 7 days';
+        renderBars('chart-container', days.map(function (d, i) {
+            const date = new Date(d.date + 'T12:00:00');
+            return {
+                label: i === days.length - 1 ? 'Today' : date.toLocaleDateString('en-GB', { weekday: 'short' }),
+                value: d.total, shown: d.total, title: d.date + ': ' + d.total + ' delivered'
+            };
+        }));
+
+        const months = s.revenue.by_month;
+        const lastSix = months.reduce(function (sum, m) { return sum + m.total; }, 0);
+        document.getElementById('gains-total').textContent =
+            pdpFormatEuro(lastSix) + ' received in the last ' + months.length + ' months (successful payments, incl. RTO fees)';
+        renderBars('gains-chart', months.map(function (m) {
+            const date = new Date(m.month + '-01T12:00:00');
+            return {
+                label: date.toLocaleDateString('en-GB', { month: 'short', year: '2-digit' }),
+                value: m.total, shown: pdpFormatEuro(m.total), title: m.month + ': ' + pdpFormatEuro(m.total)
+            };
+        }));
+
+        const types = s.vehicles.by_type;
+        document.getElementById('types-total').textContent = s.vehicles.approved + ' approved vehicle(s)';
+        renderBars('types-chart', types.map(function (t) {
+            return { label: t.type, value: t.total, shown: t.total, title: t.type + ': ' + t.total + ' approved' };
+        }));
+    }
+
+    // Sprint 1 prototype numbers (no PHP server): the two new charts need the database
+    function renderPrototypeDashboard(reason) {
+        renderKpis();
+        renderDeliveryChart();
+        ['gains', 'types'].forEach(function (id) {
+            document.getElementById(id + '-total').textContent = 'Needs the PHP backend and the cms database.';
+            document.getElementById(id + '-chart').innerHTML = '';
+        });
+        setSource(reason, true);
+    }
+
+    // TEMPORARY until the backend login exists: tell PHP which demo admin this is (like WP1–WP4).
+    // TODO(login): remove the X-Demo-User header – PHP will use the session instead.
+    function loadDashboard() {
+        const me = pdpCurrentUser();
+        fetch(STATS_API, {
+            cache: 'no-store',
+            credentials: 'same-origin',
+            headers: { 'X-Demo-User': me && me.username ? me.username : '' }
+        }).then(function (res) {
+            const type = res.headers.get('Content-Type') || '';
+            if (type.indexOf('application/json') === -1) throw new Error('no-backend');
+            return res.json();
+        }).then(function (data) {
+            if (!data.success) {
+                renderPrototypeDashboard('Could not load the database numbers: ' + data.error + ' Showing the browser prototype instead.');
+                return;
+            }
+            renderDatabaseDashboard(data.stats);
+            setSource('Live from the database · updated ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
+        }).catch(function () {
+            renderPrototypeDashboard('Browser prototype numbers: open the site through MAMP/XAMPP with the cms database ' +
+                'imported to see the live dashboard.');
+        });
     }
 
     // --- 2c. Pricing (spec §5): the admin sets base fee, rate per km and rate per kg ---
@@ -225,10 +387,10 @@
     // --- 3. Start ---
 
     document.addEventListener('DOMContentLoaded', function () {
-        renderKpis();
-        renderDeliveryChart();
+        // Not a logged-in admin: data.js already shows "No access", so do not ask the backend
+        if (pdpHasAccess(['admin'])) loadDashboard();
         setupPricing();
-        // The admin manages staff accounts; every change updates the KPIs
+        // The admin manages staff accounts; every change reloads the KPIs
         pdpPeopleManager({
             role: 'staff',
             pendingListId: 'pending-staff',
@@ -237,7 +399,7 @@
             countId: 'staff-count',
             addFormId: 'add-staff-form',
             formRole: 'admin',   // only the admin adds staff directly
-            onChange: renderKpis
+            onChange: loadDashboard
         });
     });
 })();
