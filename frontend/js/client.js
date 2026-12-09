@@ -6,6 +6,8 @@
 //   - New shipment -> POST orders/create.php  (status 'Awaiting Payment', price calculated by the server)
 //   - Orders / Tracking -> GET orders/mine.php
 //   - Pay -> POST payments/create.php -> MockGateway -> return.php -> back here with ?paid=1&order=8 (WP1)
+//   - WP4 re-weighting: an order on 'RTO Hold' shows why, the fee, and two choices:
+//       pay the fee (payments/create.php with type 'rto_adjustment') or have it returned (rto/send_back.php)
 // =========================================
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -42,7 +44,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const isoTime = value => value ? String(value).replace(' ', 'T') : null;
 
     // One order from orders/mine.php in the shape the Sprint 1 page uses
-    function fromDb(o) {
+    function fromDb(o, rto) {
         return {
             id: toTrackingNumber(o.order_id),
             orderId: o.order_id,
@@ -66,7 +68,8 @@ document.addEventListener('DOMContentLoaded', () => {
             pickedUpAt: isoTime(o.picked_up_at),
             completedAt: isoTime(o.completed_at),
             cancelledAt: null,
-            pod: o.pod_type ? { type: o.pod_type } : null
+            pod: o.pod_type ? { type: o.pod_type } : null,
+            rto: rto || null        // WP4: latest re-weighting hold (open, paid or returned), or null
         };
     }
 
@@ -74,7 +77,9 @@ document.addEventListener('DOMContentLoaded', () => {
     function loadMyOrders() {
         return api('orders/mine.php').then(data => {
             if (!data.success) throw new Error(data.error || 'Your orders could not be loaded.');
-            return data.orders.map(fromDb);
+            const rtoByOrder = {};
+            (data.rto || []).forEach(r => { rtoByOrder[r.order_id] = r; });
+            return data.orders.map(o => fromDb(o, rtoByOrder[o.order_id]));
         });
     }
 
@@ -85,10 +90,13 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // WP1: send the client to the MockGateway checkout for this order
-    function startPayment(orderId, button, messageElement) {
+    // (type 'rto_adjustment' = WP4 re-weighting fee; the server takes the amount from the database)
+    function startPayment(orderId, button, messageElement, type) {
         if (button) button.disabled = true;
         showMessage(messageElement, 'success', 'Opening the secure payment page…');
-        api('payments/create.php', { method: 'POST', body: JSON.stringify({ order_id: orderId }) })
+        const body = { order_id: orderId };
+        if (type) body.type = type;
+        api('payments/create.php', { method: 'POST', body: JSON.stringify(body) })
             .then(data => {
                 if (!data.success) throw new Error(data.error || 'The payment could not be started.');
                 window.location.href = data.url;   // MockGateway sends the client back via return.php
@@ -101,6 +109,68 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function payButton(o) {
         return `<button type="button" class="btn-pay" data-pay="${o.orderId}">Pay ${escapeHtml(pdpFormatEuro(o.price))}</button>`;
+    }
+
+    // --- WP4: re-weighting hold (Return to Origin) ---
+    const onRtoHold = o => o.status === 'RTO Hold' && o.rto && o.rto.can_pay;
+    const kg = value => Number(value).toFixed(2).replace(/\.?0+$/, '') + ' kg';
+
+    function rtoButtons(o) {
+        return `<button type="button" class="btn-pay" data-pay="${o.orderId}" data-pay-type="rto_adjustment">Pay fee ${escapeHtml(pdpFormatEuro(o.rto.total_fee))}</button>
+                <button type="button" class="btn-rto-return" data-return="${o.orderId}">Return it to me</button>`;
+    }
+
+    // Why the parcel is on hold and how the fee is made up (spec §4.4 + §5)
+    function rtoBox(o) {
+        const r = o.rto;
+        if (!r) return '';
+        if (r.resolution === 'Paid') {
+            return `<div class="rto-box rto-box-done"><p><strong>Re-weighting fee paid</strong> (${escapeHtml(pdpFormatEuro(r.total_fee))}` +
+                (r.resolved_at ? ` on ${escapeHtml(pdpFormatDateTime(isoTime(r.resolved_at)))}` : '') +
+                `). The courier measured ${escapeHtml(kg(r.measured_kg))} instead of ${escapeHtml(kg(r.declared_kg))}; the parcel was released for delivery.</p></div>`;
+        }
+        if (r.resolution === 'Returned') {
+            return `<div class="rto-box rto-box-done"><p><strong>Returned to the sender</strong>` +
+                (r.resolved_at ? ` on ${escapeHtml(pdpFormatDateTime(isoTime(r.resolved_at)))}` : '') +
+                `, after the weight check (${escapeHtml(kg(r.measured_kg))} measured, ${escapeHtml(kg(r.declared_kg))} declared).</p></div>`;
+        }
+        const volumetric = Number(r.volume_m3) * 200;
+        return `<div class="rto-box">
+            <p class="rto-title">On hold – the parcel is heavier than declared</p>
+            <p>You declared <strong>${escapeHtml(kg(r.declared_kg))}</strong>. At pickup the courier weighed
+               <strong>${escapeHtml(kg(r.measured_kg))}</strong> (${escapeHtml(pdpFormatDateTime(isoTime(r.checked_at)))}).
+               The courier has stopped the delivery until this is settled.</p>
+            <table class="rto-fee">
+                <tr><td>Chargeable weight before → now<br><span>MAX(real weight, volume ${escapeHtml(String(r.volume_m3))} m³ × 200 = ${escapeHtml(kg(volumetric))})</span></td>
+                    <td>${escapeHtml(kg(r.chargeable_before))} → ${escapeHtml(kg(r.chargeable_after))}</td></tr>
+                <tr><td>Extra weight charge<br><span>${escapeHtml(kg(Math.max(0, r.chargeable_after - r.chargeable_before)))} × ${escapeHtml(pdpFormatEuro(r.rate_kg))}/kg</span></td>
+                    <td>${escapeHtml(pdpFormatEuro(r.weight_fee))}</td></tr>
+                <tr><td>Distance adjustment<br><span>${escapeHtml(Number(r.distance_km).toFixed(2))} km origin → destination × ${escapeHtml(pdpFormatEuro(r.rate_km))}/km</span></td>
+                    <td>${escapeHtml(pdpFormatEuro(r.distance_fee))}</td></tr>
+                <tr class="rto-fee-total"><td>To pay</td><td>${escapeHtml(pdpFormatEuro(r.total_fee))}</td></tr>
+            </table>
+            <p>Pay the fee to release the parcel for delivery, or have it returned to the sender.</p>
+            <div class="rto-actions">${rtoButtons(o)}</div>
+            <div class="form-msg" role="status" hidden></div>
+        </div>`;
+    }
+
+    // WP4: the client does not pay and wants the parcel back
+    function sendBack(orderId, button, messageElement) {
+        if (!window.confirm('Return ' + toTrackingNumber(orderId) + ' to the sender instead of paying the fee? ' +
+                            'The delivery will not be completed.')) return;
+        button.disabled = true;
+        api('rto/send_back.php', { method: 'POST', body: JSON.stringify({ order_id: orderId }) })
+            .then(data => {
+                if (!data.success) throw new Error(data.error || 'The return could not be requested.');
+                showMessage(messageElement, 'success', toTrackingNumber(orderId) + ' will be returned to the sender.');
+                renderOrders();
+                if (!document.getElementById('tracking-result').hidden) track(trackingInput.value);
+            })
+            .catch(error => {
+                showMessage(messageElement, 'error', error.message);
+                button.disabled = false;
+            });
     }
 
     // UI Elements
@@ -257,11 +327,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (order.status === PDP_STATUS.INITIATED && order.courier) current = 1;
         if (order.status === PDP_STATUS.IN_PROGRESS) current = 2;
         if (order.status === PDP_STATUS.COMPLETED) current = STEPS.length;   // all steps done
+        if (order.status === 'RTO Hold' || order.status === 'Returned') current = order.pickedUpAt ? 2 : 1;   // WP4
 
         const headings = {
             [AWAITING_PAYMENT]: 'AWAITING PAYMENT',
             [PAID_PENDING]: 'PAID – FINDING A COURIER',
-            [PDP_STATUS.COMPLETED]: 'DELIVERED'
+            [PDP_STATUS.COMPLETED]: 'DELIVERED',
+            'RTO Hold': 'ON HOLD – WEIGHT CHECK',      // WP4
+            'Returned': 'RETURNED TO SENDER'
         };
         heading.textContent = order.id + ' · ' + (order.status === PDP_STATUS.INITIATED
             ? (order.courier ? 'ACCEPTED BY COURIER' : 'ORDER RECEIVED')
@@ -289,6 +362,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (order.status === PAID_PENDING) {
             html += '<p>Paid – the order is being offered to the nearest courier.</p>';
         }
+        html += rtoBox(order);   // WP4: why it is on hold (or how the hold ended)
         html += trackingStats(order) + `<p>To ${escapeHtml(order.recipient)} · ${escapeHtml(order.address)}</p>
             <p>From ${order.originLat.toFixed(4)}, ${order.originLng.toFixed(4)} → To ${order.destLat.toFixed(4)}, ${order.destLng.toFixed(4)}</p>
             <p>${escapeHtml(order.product.description)} (${escapeHtml(order.product.category)}) · ${escapeHtml(order.product.weightKg)} kg</p>`;
@@ -336,11 +410,18 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Pay button in the tracking details
+    // Pay button in the tracking details (order price, or the WP4 re-weighting fee), WP4 "Return it to me"
     document.getElementById('tracking-details').addEventListener('click', event => {
+        const box = event.target.closest('.pay-box, .rto-box');
+        const msg = box ? box.querySelector('.form-msg') : null;
+        const ret = event.target.closest('.btn-rto-return');
+        if (ret) {
+            sendBack(Number(ret.dataset.return), ret, msg);
+            return;
+        }
         const button = event.target.closest('.btn-pay');
         if (!button) return;
-        startPayment(Number(button.dataset.pay), button, button.parentElement.querySelector('.form-msg'));
+        startPayment(Number(button.dataset.pay), button, msg, button.dataset.payType);
     });
 
     trackingForm.addEventListener('submit', event => {
@@ -360,7 +441,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (status === PAID_PENDING) return 'st-pending';
         if (status === PDP_STATUS.IN_PROGRESS) return 'st-progress';
         if (status === PDP_STATUS.COMPLETED) return 'st-completed';
-        if (status === PDP_STATUS.CANCELLED || status === 'Returned' || status === 'RTO Hold') return 'st-cancelled';
+        if (status === 'RTO Hold') return 'st-hold';   // WP4: waiting for the client
+        if (status === PDP_STATUS.CANCELLED || status === 'Returned') return 'st-cancelled';
         return '';
     }
 
@@ -382,9 +464,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     <span class="order-dates">${orderCardDates(o)}</span>
                     ${typeof o.price === 'number' ? `<span class="order-price">Price ${escapeHtml(pdpFormatEuro(o.price))}</span>` : ''}
                     <span class="status-badge-inline ${badgeClass(o.status)}">${escapeHtml(o.status)}</span>
+                    ${onRtoHold(o) ? `<span class="order-hold-note">Heavier than declared – fee ${escapeHtml(pdpFormatEuro(o.rto.total_fee))} to pay</span>` : ''}
                 </div>
                 <div class="order-actions">
                     ${o.canPay ? payButton(o) : ''}
+                    ${onRtoHold(o) ? rtoButtons(o) : ''}
                     <button type="button" class="btn-view-status" data-id="${escapeHtml(o.id)}">View status</button>
                 </div>
             </div>`;
@@ -416,7 +500,12 @@ document.addEventListener('DOMContentLoaded', () => {
     viewOrders.addEventListener('click', event => {
         const pay = event.target.closest('.btn-pay');
         if (pay) {
-            startPayment(Number(pay.dataset.pay), pay, ordersMsg);
+            startPayment(Number(pay.dataset.pay), pay, ordersMsg, pay.dataset.payType);
+            return;
+        }
+        const ret = event.target.closest('.btn-rto-return');   // WP4
+        if (ret) {
+            sendBack(Number(ret.dataset.return), ret, ordersMsg);
             return;
         }
         const button = event.target.closest('.btn-view-status');
@@ -899,11 +988,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const returnParams = new URLSearchParams(location.search);
     if (returnParams.has('paid')) {
         const paid = returnParams.get('paid') === '1';
+        const isRto = returnParams.get('type') === 'rto';   // WP4 re-weighting fee
         const orderNumber = returnParams.get('order') ? toTrackingNumber(returnParams.get('order')) : 'your order';
         history.replaceState(null, '', location.pathname + location.hash);   // a refresh does not show it again
         showOrdersTab();
         showMessage(ordersMsg, paid ? 'success' : 'error', paid
-            ? 'Payment received for ' + orderNumber + '. It is now being offered to the nearest courier.'
+            ? (isRto
+                ? 'Re-weighting fee paid for ' + orderNumber + '. The parcel is released and the courier continues the delivery.'
+                : 'Payment received for ' + orderNumber + '. It is now being offered to the nearest courier.')
             : 'The payment for ' + orderNumber + ' was not completed (declined, cancelled or timed out). ' +
               'Nothing was charged - you can try again with the Pay button.');
     }

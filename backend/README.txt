@@ -34,3 +34,14 @@ WP3 - Dispatch queue & proximity allocation (api/dispatch/, all answer JSON {suc
   Rules: services/DispatchService.php   SQL: repositories/DispatchRepository.php   DB: dispatch_offer (schema.sql)
   Try the SQL by hand: database/wp3_queries.sql
   Who: session user_id, or (until login is wired) header X-Demo-User: <username>. TODO(login).
+
+WP4 - Re-weighting & Return to Origin (api/rto/, all answer JSON {success, data | error})
+  POST rto/weigh.php       courier  {"order_id": 13, "measured_kg": 6.5}
+                           -> {outcome: "OK"} or {outcome: "RTO", fee: {weight_fee, distance_fee, total_fee, ...}}
+                           RTO: order 'RTO Hold', out of the route (courier must not deliver it)
+  POST rto/send_back.php   client   {"order_id": 13}   no payment, parcel goes back -> 'Returned'
+  POST payments/create.php client   {"order_id": 13, "type": "rto_adjustment"}   pay the fee (WP1 MockGateway)
+                           paid -> order 'Initiated' again for the same courier, product weight = real weight
+  GET  routes/state.php    + "rto": {on_hold: [...], weighed: [...]}     GET orders/mine.php  + "rto": [...]
+  Fee = (MAX(real kg, m3 x 200) - MAX(declared kg, m3 x 200)) x rate_kg + distance origin->destination x rate_km
+  Rules: services/RtoService.php   SQL: repositories/RtoRepository.php   DB: database/wp4_reweighing.sql

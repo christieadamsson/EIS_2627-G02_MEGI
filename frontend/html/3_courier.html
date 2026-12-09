@@ -187,6 +187,8 @@
                             <span class="status-badge" id="route-status">No active route</span>
                         </div>
                         <p class="field-hint">One route at a time. Add one or more orders, then start the route.</p>
+                        <!-- WP4: orders stopped after weighing (heavier than declared), waiting for the client -->
+                        <div class="rto-holds" id="rto-holds" role="status" aria-live="polite" hidden></div>
                         <div id="route-list" class="order-list"></div>
                         <button type="button" class="btn-primary" id="btn-start-route">Start route</button>
                     </section>

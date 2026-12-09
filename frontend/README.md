@@ -119,7 +119,10 @@ Import the database scripts in phpMyAdmin in this order (each one builds on the 
 2. [`../database/wp1_payments.sql`](../database/wp1_payments.sql) – prices and payments (WP1)
 3. [`../database/wp2_routes.sql`](../database/wp2_routes.sql) – vehicle type capacities, route pooling sample data (WP2).
    **WP3 dispatch needs this step too:** it checks capacity against the same vehicle type limits.
-4. Optional: [`../database/wp3_queries.sql`](../database/wp3_queries.sql) – the WP3 dispatch queries to try by hand (read-only, except expiring old offers)
+4. [`../database/demo_orders.sql`](../database/demo_orders.sql) – recipients/addresses for the sample orders + the prototype's demo orders 13–16
+5. [`../database/wp4_reweighing.sql`](../database/wp4_reweighing.sql) – re-weighting / Return to Origin table and sample holds (WP4).
+   **The courier and client pages need this step** (they show weighings and holds).
+6. Optional: [`../database/wp3_queries.sql`](../database/wp3_queries.sql) – the WP3 dispatch queries to try by hand (read-only, except expiring old offers)
 
 The database accounts use the same logins as the demo table above
 (e.g. `courier` / `courier123`, `coraline` / `coraline123`, `admin` / `admin123`).
@@ -166,6 +169,29 @@ Client creates shipment ──► pays (WP1) ──► order = "Pending"   ← d
                                               ▼
                     order stays in the shared list, any courier with room can take it
 ```
+
+## WP4 – Re-weighting & Return to Origin (Sprint 2)
+
+```
+courier: "Weigh" on an order that is Initiated / In Progress ──► enters the real kg
+   ├─ not heavier than declared ──► saved as OK, nothing changes
+   └─ heavier ──► price recalculated (spec §5: MAX(real kg, m³ × 200)) ──► order "RTO Hold",
+                  taken out of the route ("do not deliver" box on the courier page)
+client: Orders / Tracking shows why + the fee
+        fee = extra weight charge (Δ chargeable kg × rate_kg) + distance adjustment (km origin→destination × rate_km)
+   ├─ "Pay fee" (MockGateway, payment type rto_adjustment) ──► released: "Initiated" again for the same courier,
+   │                                                           the parcel now counts with its REAL weight
+   └─ "Return it to me" ──► "Returned"
+```
+
+- **Backend (3 tiers):** `backend/api/rto/weigh.php` (courier), `backend/api/rto/send_back.php` (client),
+  payment through WP1 `payments/create.php` with `"type": "rto_adjustment"` → `services/RtoService.php` (rules)
+  → `repositories/RtoRepository.php` (SQL). Table `weight_check` stores every weighing and its fee.
+- The amount to pay always comes from the database; a second hold for the same order is impossible
+  (unique key), and two couriers/clients clicking at once are handled with row locks.
+- **Try it** (after the SQL scripts): log in as `courier`, click **Weigh** on #13 (declared 4 kg) and enter
+  6.5 → it moves to "On hold". Log in as `client` → Orders: RR-1013 and RR-1016 (sample hold) show
+  **Pay fee** and **Return it to me**.
 
 ---
 

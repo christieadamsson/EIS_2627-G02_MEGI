@@ -2831,3 +2831,172 @@ body.is-busy .courier-section button {
     .dispatch-map-wrap { grid-template-columns: 1fr; }
 }
 
+
+
+/* =========================================
+   WP4 - Re-weighting & Return to Origin (3_courier.html, 2_client.html)
+   ========================================= */
+
+/* Courier: weigh a parcel at pickup */
+.weigh-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 10px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background-color: #f8fafc;
+}
+
+.weigh-form label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #334155;
+}
+
+.weigh-form input {
+    width: 140px;
+    padding: 6px 8px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 14px;
+}
+
+.weigh-form input.input-error {
+    border-color: #dc2626;
+}
+
+.weigh-info {
+    margin-top: 6px;
+    font-size: 12px;
+    color: #15803d;
+}
+
+/* Courier: parcels on hold - do not deliver */
+.rto-holds {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border: 1px solid #fca5a5;
+    border-left: 4px solid #dc2626;
+    border-radius: 8px;
+    background-color: #fef2f2;
+}
+
+.rto-holds-title {
+    margin: 0 0 6px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #b91c1c;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.rto-hold {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 0;
+    font-size: 13px;
+    color: #7f1d1d;
+}
+
+.rto-hold + .rto-hold {
+    border-top: 1px solid #fecaca;
+}
+
+/* Client: why the parcel is on hold, the fee, pay / return */
+.rto-box {
+    margin-bottom: 16px;
+    padding: 14px 16px;
+    border: 1px solid #fdba74;
+    border-left: 4px solid #ea580c;
+    border-radius: 8px;
+    background-color: #fff7ed;
+}
+
+.rto-box p {
+    margin: 0 0 8px;
+}
+
+.rto-box-done {
+    border-color: #cbd5e1;
+    border-left-color: #64748b;
+    background-color: #f8fafc;
+}
+
+.rto-title {
+    font-weight: 700;
+    color: #9a3412;
+}
+
+.rto-fee {
+    width: 100%;
+    max-width: 520px;
+    margin: 4px 0 10px;
+    border-collapse: collapse;
+    font-size: 14px;
+}
+
+.rto-fee td {
+    padding: 6px 0;
+    border-bottom: 1px solid #fed7aa;
+    vertical-align: top;
+}
+
+.rto-fee td:last-child {
+    text-align: right;
+    white-space: nowrap;
+    font-weight: 600;
+}
+
+.rto-fee td span {
+    font-size: 12px;
+    color: #78716c;
+}
+
+.rto-fee-total td {
+    border-bottom: none;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.rto-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.btn-rto-return {
+    padding: 8px 16px;
+    background-color: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #0f172a;
+    cursor: pointer;
+}
+
+.btn-rto-return:hover {
+    background-color: #f1f5f9;
+}
+
+.btn-rto-return:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.order-info .status-badge-inline.st-hold {
+    background-color: #ffedd5;
+    color: #9a3412;
+}
+
+.order-info .order-hold-note {
+    color: #9a3412;
+    font-weight: 600;
+}

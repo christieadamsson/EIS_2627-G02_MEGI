@@ -24,6 +24,7 @@ let mapLayer = null;
 let mapRouteRequestId = 0;
 let mapRouteController = null;
 const selectedIds = new Set();   // WP2: orders ticked in "Available orders"
+let weighOpenId = null;          // WP4: order whose "Weigh" form is open, e.g. '#9'
 
 
 // --- 0. WP2 backend: PHP REST API in backend/api/routes ---
@@ -32,6 +33,7 @@ const selectedIds = new Set();   // WP2: orders ticked in "Available orders"
 // Opened directly as a file, the page keeps using the browser prototype data (data.js) as in Sprint 1.
 
 const ROUTE_API = '../../backend/api/routes/';
+const RTO_WEIGH = '../rto/weigh.php';   // WP4 endpoint (backend/api/rto/weigh.php), relative to ROUTE_API
 let backend = null;   // last answer of state.php, or null in prototype mode
 let busy = false;     // one request at a time (no double clicks)
 
@@ -77,7 +79,10 @@ function backendAction(endpoint, body, successText) {
         .then(function (result) {
             return loadBackendState().then(function () {
                 render();
-                showMessage('success', typeof successText === 'function' ? successText(result) : successText);
+                // successText: a text, or a function returning a text or {type, text}
+                const text = typeof successText === 'function' ? successText(result) : successText;
+                if (text && typeof text === 'object') showMessage(text.type, text.text);
+                else showMessage('success', text);
             });
         })
         .catch(function (error) {
@@ -105,6 +110,7 @@ function fromDbOrder(o) {
         product: { description: o.description, category: o.category, weightKg: o.weight_kg, volumeM3: o.volume_m3 },
         status: o.status,
         attempt: o.attempt,
+        courierId: o.courier_id,
         courier: o.courier_id === null ? null : (o.courier_id === backend.courier.courier_id ? ME : (o.courier_name || 'Courier ' + o.courier_id)),
         vehicle: o.license_plate || null,
         originLat: o.origin_lat,
@@ -322,11 +328,90 @@ function orderRow(order, buttonsHtml) {
                 <div class="order-row-name">${escapeHtml(order.recipient)}</div>
                 <div class="order-row-meta">${escapeHtml(order.address)}${order.attempt > 1 ? ' · attempt ' + order.attempt : ''}</div>
                 ${productDetails(order.product)}
+                ${weighInfo(order)}
                 <div class="order-row-meta">${orderRowDates(order)}</div>
                 <span class="status-badge ${statusClass(order.status)}">${escapeHtml(order.status)}</span>
+                ${weighForm(order)}
             </div>
-            <div class="order-row-actions">${buttonsHtml}</div>
+            <div class="order-row-actions">${buttonsHtml}${weighButton(order)}</div>
         </div>`;
+}
+
+
+// --- WP4: re-weighting at pickup (backend mode only) ---
+// The courier weighs a parcel that is theirs ('Initiated' or 'In Progress'). Heavier than declared ->
+// the backend recalculates the price, puts the order on 'RTO Hold' and takes it out of the route.
+
+function canWeigh(order) {
+    return !!backend && order.courierId === backend.courier.courier_id &&
+        (order.status === PDP_STATUS.INITIATED || order.status === PDP_STATUS.IN_PROGRESS);
+}
+
+function lastWeighing(order) {
+    if (!backend || !backend.rto) return null;
+    return backend.rto.weighed.find(function (w) { return w.order_id === order.dbId; }) || null;
+}
+
+function weighButton(order) {
+    if (!canWeigh(order)) return '';
+    return `<button type="button" class="btn-secondary" data-action="weigh" data-id="${escapeHtml(order.id)}">Weigh</button>`;
+}
+
+function weighInfo(order) {
+    const w = canWeigh(order) ? lastWeighing(order) : null;
+    if (!w) return '';
+    const note = w.outcome === 'OK' ? 'not heavier than declared' : 'heavier – the client paid the extra fee';
+    return `<div class="weigh-info">Weighed ${escapeHtml(String(w.measured_kg))} kg · ${escapeHtml(pdpFormatDateTime(dbTime(w.checked_at)))}` +
+        ` · ${note}</div>`;
+}
+
+function weighForm(order) {
+    if (!canWeigh(order) || weighOpenId !== order.id) return '';
+    return `
+        <form class="weigh-form" data-weigh-form="${escapeHtml(order.id)}" novalidate>
+            <label>Real weight on the scale (kg)
+                <input type="number" name="kg" min="0.01" max="5000" step="0.01" inputmode="decimal" required
+                       placeholder="declared ${escapeHtml(String(order.product.weightKg))}">
+            </label>
+            <button type="submit" class="btn-primary">Save weight</button>
+            <button type="button" class="btn-secondary" data-action="weigh-cancel" data-id="${escapeHtml(order.id)}">Cancel</button>
+        </form>`;
+}
+
+function submitWeight(form) {
+    const id = form.dataset.weighForm;
+    const input = form.elements.kg;
+    const value = input.value.trim().replace(',', '.');
+    if (!/^\d+(\.\d{1,2})?$/.test(value) || Number(value) <= 0) {
+        input.classList.add('input-error');
+        showMessage('error', 'Enter the weight in kg, e.g. 3.25 (at most 2 decimals).');
+        return;
+    }
+    weighOpenId = null;
+    backendAction(RTO_WEIGH, { order_id: dbIdOf(id), measured_kg: Number(value) }, function (r) {
+        if (r.outcome === 'OK') {
+            return 'Order ' + id + ': ' + r.measured_kg + ' kg measured – not heavier than declared (' +
+                r.declared_kg + ' kg). Carry on.';
+        }
+        return { type: 'error', text: 'STOP – order ' + id + ' weighs ' + r.measured_kg + ' kg instead of ' + r.declared_kg +
+            ' kg. Do not deliver it: it is on hold until the client pays ' + pdpFormatEuro(r.fee.total_fee) +
+            ' or asks for the return.' };
+    });
+}
+
+// Orders this courier must NOT deliver until the client has decided (shown above "My route")
+function renderHolds() {
+    const box = document.getElementById('rto-holds');
+    const holds = backend && backend.rto ? backend.rto.on_hold : [];
+    box.hidden = holds.length === 0;
+    box.innerHTML = holds.length === 0 ? '' : '<p class="rto-holds-title">On hold after weighing – do not deliver</p>' +
+        holds.map(function (h) {
+            return `<div class="rto-hold">
+                <strong>#${h.order_id} · ${escapeHtml(h.description)}</strong>
+                <span>${escapeHtml(String(h.measured_kg))} kg measured, ${escapeHtml(String(h.declared_kg))} kg declared ·
+                      waiting for the client to pay ${escapeHtml(pdpFormatEuro(h.total_fee))} or to ask for the return</span>
+            </div>`;
+        }).join('');
 }
 
 function renderRoute(route, started) {
@@ -788,6 +873,7 @@ function render() {
     renderCompleted(completed);
     renderAllDeliveries(orders);
     renderMap(route);
+    renderHolds();
 }
 
 
@@ -1258,7 +1344,22 @@ document.querySelector('.courier-section').addEventListener('click', function (e
     if (button.dataset.action === 'remove') removeFromRoute(id);
     if (button.dataset.action === 'complete') openPod(id);
     if (button.dataset.action === 'cancel') cancelOrder(id);
+    if (button.dataset.action === 'weigh') { weighOpenId = id; render(); focusWeighForm(id); }   // WP4
+    if (button.dataset.action === 'weigh-cancel') { weighOpenId = null; render(); }
 });
+
+// WP4: "Save weight"
+document.querySelector('.courier-section').addEventListener('submit', function (e) {
+    const form = e.target.closest('form[data-weigh-form]');
+    if (!form) return;
+    e.preventDefault();
+    submitWeight(form);
+});
+
+function focusWeighForm(id) {
+    const form = document.querySelector('form[data-weigh-form="' + id + '"]');
+    if (form) form.elements.kg.focus();
+}
 
 vehicleSelect.addEventListener('change', function () {
     if (backend) {

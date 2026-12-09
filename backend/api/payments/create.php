@@ -1,5 +1,6 @@
 <?php
 // API - POST /backend/api/payments/create.php   body: {"order_id": 8}
+//      WP4 re-weighting fee: {"order_id": 16, "type": "rto_adjustment"} (the amount comes from the database)
 // Header (until login exists): X-Demo-User: client
 // Answers {success:true, url} (send the browser to url) or {success:false, error}.
 // Thin layer: reads the request, calls PaymentService, writes JSON. No rules, no SQL.
@@ -55,8 +56,14 @@ if ($orderId === false) {
     respond(400, ['success' => false, 'error' => 'order_id must be a positive integer']);
 }
 
+// 'order' (default, WP1) or 'rto_adjustment' (WP4)
+$type = $input['type'] ?? PaymentService::TYPE_ORDER;
+if (!in_array($type, [PaymentService::TYPE_ORDER, PaymentService::TYPE_RTO], true)) {
+    respond(400, ['success' => false, 'error' => 'type must be "order" or "rto_adjustment"']);
+}
+
 try {
-    $url = $service->startPayment($orderId, $clientId);
+    $url = $service->startPayment($orderId, $clientId, $type);
     respond(200, ['success' => true, 'url' => $url]);
 } catch (PaymentException $e) {
     respond($e->getHttpCode(), ['success' => false, 'error' => $e->getMessage()]);

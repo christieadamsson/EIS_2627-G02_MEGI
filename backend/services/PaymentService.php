@@ -6,6 +6,7 @@ require_once __DIR__ . '/../repositories/Database.php';
 require_once __DIR__ . '/../repositories/OrderRepository.php';
 require_once __DIR__ . '/../repositories/PaymentRepository.php';
 require_once __DIR__ . '/DispatchService.php';   // WP3: a paid order is offered to the nearest courier
+require_once __DIR__ . '/RtoService.php';        // WP4: the re-weighting fee and what happens once it is paid
 
 /** Business error with the HTTP code the API should answer with. */
 class PaymentException extends RuntimeException
@@ -29,15 +30,18 @@ class PaymentService
     private OrderRepository $orders;
     private PaymentRepository $payments;
     private DispatchService $dispatch;
+    private RtoService $rto;
 
     public function __construct(
         ?OrderRepository $orders = null,
         ?PaymentRepository $payments = null,
-        ?DispatchService $dispatch = null
+        ?DispatchService $dispatch = null,
+        ?RtoService $rto = null
     ) {
         $this->orders   = $orders   ?? new OrderRepository();
         $this->payments = $payments ?? new PaymentRepository();
         $this->dispatch = $dispatch ?? new DispatchService();
+        $this->rto      = $rto      ?? new RtoService();
     }
 
     /**
@@ -46,10 +50,8 @@ class PaymentService
      */
     public function startPayment(int $orderId, int $clientId, string $type = self::TYPE_ORDER): string
     {
-        if ($type !== self::TYPE_ORDER) {
-            // TODO(WP4): RTO adjustment - check the order is 'RTO Hold' and take the amount
-            // from the re-weighting fee instead of orders.price.
-            throw new PaymentException('RTO payments are not available yet', 501);
+        if ($type !== self::TYPE_ORDER && $type !== self::TYPE_RTO) {
+            throw new PaymentException('Unknown payment type', 400);
         }
 
         $order = $this->orders->findById($orderId);
@@ -57,20 +59,31 @@ class PaymentService
             // Same answer for "missing" and "not yours", so other clients' order ids are not revealed
             throw new PaymentException('Order not found', 404);
         }
-        if ($order['status'] !== 'Awaiting Payment') {
-            throw new PaymentException('This order is not waiting for payment (status: ' . $order['status'] . ')', 409);
-        }
-        if ($order['price'] === null || (float) $order['price'] <= 0) {
-            throw new PaymentException('This order has no price yet', 409);
-        }
 
         // The amount ALWAYS comes from the database, never from the browser.
-        $price = (float) $order['price'];
+        if ($type === self::TYPE_RTO) {
+            // WP4: the fee calculated when the courier re-weighed the parcel
+            $fee = $order['status'] === 'RTO Hold' ? $this->rto->outstandingFee($orderId) : null;
+            if ($fee === null || $fee <= 0) {
+                throw new PaymentException('This order has no re-weighting fee to pay (status: ' . $order['status'] . ')', 409);
+            }
+            $price = $fee;
+            $description = 'Order ' . $orderId . ' - re-weighting fee (RTO)';
+        } else {
+            if ($order['status'] !== 'Awaiting Payment') {
+                throw new PaymentException('This order is not waiting for payment (status: ' . $order['status'] . ')', 409);
+            }
+            if ($order['price'] === null || (float) $order['price'] <= 0) {
+                throw new PaymentException('This order has no price yet', 409);
+            }
+            $price = (float) $order['price'];
+            $description = 'Order ' . $orderId;
+        }
 
         $intent = $this->gatewayRequest('POST', '/payment_intents', [
             'amount'      => $this->toCents($price),
             'currency'    => MG_CURRENCY,
-            'description' => 'Order ' . $orderId,
+            'description' => $description,
             'metadata'    => ['order_id' => (string) $orderId, 'type' => $type],
             'return_url'  => MG_RETURN_URL,
         ]);
@@ -126,7 +139,12 @@ class PaymentService
                 // Paid -> enters the dispatch queue. Only now can couriers see it.
                 $this->orders->updateStatus($orderId, 'Awaiting Payment', 'Pending');
             } else {
-                // TODO(WP4): RTO adjustment paid -> move the order out of 'RTO Hold'.
+                // WP4: fee paid -> the order leaves 'RTO Hold' and goes back to its courier.
+                // false = nothing to settle any more (e.g. the client chose the return meanwhile):
+                // the money is recorded as paid, staff can see it in the payment table.
+                if (!$this->rto->settle($orderId, (float) $payment['amount'])) {
+                    error_log("WP4: RTO payment {$payment['gateway_reference']} for order $orderId found no open hold");
+                }
             }
             return true;
         });
@@ -152,6 +170,13 @@ class PaymentService
     public function clientIdForUsername(string $username): ?int
     {
         return $this->orders->activeClientIdByUsername($username);
+    }
+
+    /** 'order' or 'rto_adjustment' (so return.php can show the right message), or null. */
+    public function typeOfPayment(string $piId): ?string
+    {
+        $payment = $this->payments->findByGatewayReference($piId);
+        return $payment === null ? null : $payment['type'];
     }
 
     /** Order id a payment belongs to (so return.php can send the client back to the right order). */
