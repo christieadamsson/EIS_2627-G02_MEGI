@@ -805,6 +805,8 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('storage', event => {
         if (event.key === 'pdpPricing') updatePrice();
     });
+    // Spec §5: show the rates the server will charge (pricing_config), not an old browser copy
+    pdpLoadPricing().then(updatePrice);
 
     ['parcel-length', 'parcel-width', 'parcel-height', 'parcel-weight',
      'origin-latitude', 'origin-longitude', 'destination-latitude', 'destination-longitude'].forEach(id => {

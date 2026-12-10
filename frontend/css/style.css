@@ -316,21 +316,31 @@ main {
     text-transform: uppercase;
 }
 
-/* "Vehicles by type" tile: Bike 0 · Moto 2 · Van 2 · Truck 1 */
+/* Spec §3 public numbers: small second line and the "vehicles by type" list */
+.overview-metric-detail {
+    color: #94a3b8;
+    font-size: 12px;
+}
+
 .overview-metric-types {
-    list-style: none;
-    margin: 4px 0 0;
-    padding: 0;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 2px 12px;
+    gap: 4px 16px;
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
     font-size: 14px;
     color: #334155;
 }
 
+.overview-metric-types li {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+}
+
 .overview-metric-types strong {
     color: #0b6bcb;
-    font-weight: 800;
 }
 
 @media (max-width: 850px) {

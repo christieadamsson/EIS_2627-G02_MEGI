@@ -52,12 +52,13 @@
             </div>
         </header>
 
-        <!-- Spec §3: public numbers for visitors, live from the database (backend/api/public/stats.php, homepage.js) -->
+        <!-- Spec §3: public numbers for visitors, live from the database (homepage.js -> api/public/stats.php) -->
         <section class="overview-metrics" aria-label="Live service metrics">
             <div class="overview-metrics-grid">
                 <article class="overview-metric">
                     <span class="overview-metric-value" id="metric-routes-today">—</span>
                     <span class="overview-metric-label">Routes today</span>
+                    <span class="overview-metric-detail" id="metric-routes-detail"></span>
                 </article>
                 <article class="overview-metric">
                     <span class="overview-metric-value" id="metric-couriers">—</span>
@@ -65,11 +66,11 @@
                 </article>
                 <article class="overview-metric">
                     <span class="overview-metric-value" id="metric-vehicles">—</span>
-                    <span class="overview-metric-label">Vehicles</span>
+                    <span class="overview-metric-label">Approved vehicles</span>
                 </article>
                 <article class="overview-metric">
                     <span class="overview-metric-label">Vehicles by type</span>
-                    <ul class="overview-metric-types" id="metric-vehicle-types"><li>—</li></ul>
+                    <ul class="overview-metric-types" id="metric-vehicle-types" aria-live="polite"></ul>
                 </article>
             </div>
         </section>

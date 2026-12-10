@@ -1,45 +1,49 @@
-// Homepage public numbers (spec §3): what unregistered visitors may see - routes made today,
-// active couriers and vehicles by type. Live from the database (GET backend/api/public/stats.php,
-// no login needed); the page only displays them. Without the PHP server (Live Server) it shows "—".
+// Homepage numbers that ANYONE may see, also without logging in (spec §3):
+// routes made today, number of couriers and vehicles by type - live from the database
+// through GET backend/api/public/stats.php (only totals, no personal data).
+// Opened without the PHP server (Live Server / file), the boxes show "—".
 (function () {
-    const API = '../../backend/api/public/stats.php';
+    const PUBLIC_STATS_API = '../../backend/api/public/stats.php';
 
-    function setText(id, value) {
-        const el = document.getElementById(id);
-        if (el) el.textContent = value;
+    function set(id, text) {
+        const element = document.getElementById(id);
+        if (element) element.textContent = text;
     }
 
-    function renderTypes(types) {
+    function render(stats) {
+        set('metric-routes-today', stats.routes_today.created);
+        set('metric-routes-detail', stats.routes_today.completed + ' finished');
+        set('metric-couriers', stats.couriers);
+        set('metric-vehicles', stats.vehicles.total);
+
         const list = document.getElementById('metric-vehicle-types');
-        if (!list) return;
-        list.textContent = '';
-        types.forEach(function (t) {
+        list.innerHTML = '';
+        stats.vehicles.by_type.forEach(function (row) {
             const item = document.createElement('li');
-            const count = document.createElement('strong');
-            count.textContent = t.total;
-            item.append(t.type + ' ', count);
+            const name = document.createElement('span');
+            const total = document.createElement('strong');
+            name.textContent = row.type;          // textContent: never HTML from the server
+            total.textContent = row.total;
+            item.append(name, total);
             list.appendChild(item);
         });
     }
 
-    function renderMetrics() {
-        fetch(API, { cache: 'no-store' })
-            .then(function (res) {
-                const type = res.headers.get('Content-Type') || '';
-                if (type.indexOf('application/json') === -1) throw new Error('no-backend');
-                return res.json();
+    function loadMetrics() {
+        fetch(PUBLIC_STATS_API, { cache: 'no-store' })
+            .then(function (response) {
+                if ((response.headers.get('Content-Type') || '').indexOf('application/json') === -1) throw new Error('no-backend');
+                return response.json();
             })
             .then(function (data) {
                 if (!data.success) throw new Error(data.error);
-                const s = data.stats;
-                setText('metric-routes-today', s.routes_today);
-                setText('metric-couriers', s.active_couriers);
-                setText('metric-vehicles', s.vehicles.total);
-                renderTypes(s.vehicles.by_type);
+                render(data.stats);
             })
-            .catch(function () { /* no PHP server: the tiles keep showing "—" */ });
+            .catch(function () {
+                set('metric-routes-detail', 'live numbers need the PHP server');
+            });
     }
 
-    document.addEventListener('DOMContentLoaded', renderMetrics);
-    window.addEventListener('pageshow', function (e) { if (e.persisted) renderMetrics(); });
+    document.addEventListener('DOMContentLoaded', loadMetrics);
+    window.addEventListener('pageshow', function (event) { if (event.persisted) loadMetrics(); });
 })();

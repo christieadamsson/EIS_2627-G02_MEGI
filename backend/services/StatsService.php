@@ -40,17 +40,17 @@ class StatsService
     }
 
     /**
-     * Spec §3: what unregistered visitors may see on the homepage - only these aggregated counts
-     * (routes made today, couriers, vehicles by type). No names, no money, no single orders.
+     * The numbers ANYONE may see, without logging in (spec §3): routes made today,
+     * number of couriers and vehicles by type. Only totals - no names, no orders, no money.
      */
-    public function publicStats(): array
+    public function publicSummary(): array
     {
         $byType = array_map(fn ($r) => ['type' => $r['type_name'], 'total' => (int) $r['total']],
                             $this->repo->approvedVehiclesByType());
         return [
-            'routes_today'    => $this->repo->routesToday(),
-            'active_couriers' => $this->repo->activeCouriers(),
-            'vehicles'        => [
+            'routes_today' => $this->repo->routesToday(),
+            'couriers'     => $this->repo->activeCouriers(),
+            'vehicles'     => [
                 'total'   => array_sum(array_column($byType, 'total')),
                 'by_type' => $byType,
             ],

@@ -93,7 +93,16 @@ Who is logged in - every API (spec §3 Single Sign-In)
   read again from the database on every request (a disabled account loses access at once).
   The temporary X-Demo-User header from before the login existed is gone.
 
-Public homepage numbers - spec §3 (api/public/, NO login needed)
-  GET  stats.php      {routes_today, active_couriers, vehicles{total, by_type[{type,total}]}}
-  Only aggregated counts (no names, no money). routes_today = routes started or finished today.
-  Rules: services/StatsService.php (publicStats)   SQL: repositories/StatsRepository.php
+Public numbers for visitors - spec §3 (no login)
+  GET  public/stats.php     {success, stats:{routes_today:{created, completed}, couriers, vehicles:{total, by_type:[{type,total}]}}}
+                            routes made today, active couriers, approved vehicles by type - totals only, no personal data.
+                            Shown on the homepage (frontend/js/homepage.js).
+  Rules: StatsService::publicSummary()   SQL: StatsRepository::routesToday(), activeCouriers(), approvedVehiclesByType()
+
+Pricing - spec §5 (api/pricing/)
+  GET  pricing/rates.php    public: {success, pricing:{fee_base, rate_km, rate_kg, updated_at, updated_by}}
+                            used by the client's price preview and the admin form (data.js pdpLoadPricing())
+  POST pricing/update.php   ADMIN, session only (no X-Demo-User): {"fee_base": 2.50, "rate_km": 0.40, "rate_kg": 0.30}
+                            each 0..max (1000 / 100 / 100), at most 2 decimals -> 400 {error, field} otherwise
+                            Saved in pricing_config (with updated_by); NEW orders use it, existing orders keep their price.
+  Rules: services/PricingService.php   SQL: repositories/PricingRepository.php
