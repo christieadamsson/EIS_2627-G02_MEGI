@@ -1,5 +1,5 @@
 <?php
-// API - POST /backend/api/orders/create.php      Header (until login exists): X-Demo-User: client
+// API - POST /backend/api/orders/create.php      (logged-in client only)
 // Body: {"recipient_name": "Ana Silva", "delivery_address": "Rua de Santa Catarina 120, Porto",
 //        "description": "Headphones", "category": "Electronics", "weight_kg": 3,
 //        "length_cm": 40, "width_cm": 25, "height_cm": 20,
@@ -12,7 +12,7 @@ require_once __DIR__ . '/_common.php';
 
 requireMethod('POST');
 $service  = new OrderService();
-$clientId = currentClientId($service);
+$clientId = currentClientId();
 
 $input = json_decode(file_get_contents('php://input'), true);
 if (!is_array($input)) {

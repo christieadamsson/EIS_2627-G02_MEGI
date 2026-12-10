@@ -14,16 +14,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Only logged-in clients can use this page (data-require-role="client", checked in data.js)
     if (!pdpHasAccess(['client'])) return;
-    const ME = pdpCurrentUser();
 
 
     // --- BACKEND (PHP REST API) ---
     const API = '../../backend/api/';
 
-    // Every request says who the client is.
-    // TODO(login): remove the X-Demo-User header - PHP will use the session instead.
+    // Who the client is comes from the login session cookie (credentials: 'same-origin'), never from the page.
     function api(path, options) {
-        const headers = { Accept: 'application/json', 'X-Demo-User': ME && ME.username ? ME.username : '' };
+        const headers = { Accept: 'application/json' };
         if (options && options.body) headers['Content-Type'] = 'application/json';
         return fetch(API + path, Object.assign({ cache: 'no-store', credentials: 'same-origin' }, options, { headers: headers }))
             .then(response => response.json().catch(() => {

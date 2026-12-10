@@ -316,6 +316,23 @@ main {
     text-transform: uppercase;
 }
 
+/* "Vehicles by type" tile: Bike 0 · Moto 2 · Van 2 · Truck 1 */
+.overview-metric-types {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 12px;
+    font-size: 14px;
+    color: #334155;
+}
+
+.overview-metric-types strong {
+    color: #0b6bcb;
+    font-weight: 800;
+}
+
 @media (max-width: 850px) {
     .overview-metrics-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));

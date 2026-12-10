@@ -4,15 +4,7 @@
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../services/PaymentService.php';
 
-session_start();
-
-// DEV: log what MockGateway puts in the URL, so we learn the real parameter names.
-// TODO: remove before submission.
-$logDir = __DIR__ . '/../../logs';
-if (is_dir($logDir) || @mkdir($logDir, 0775, true)) {
-    @file_put_contents($logDir . '/mockgateway_return.log',
-        date('c') . ' ' . json_encode($_GET) . PHP_EOL, FILE_APPEND);
-}
+require_once __DIR__ . '/../_session.php';   // same session cookie settings as the login (spec §3)
 
 $piId = $_GET['payment_intent'] ?? $_GET['payment_id'] ?? $_GET['id'] ?? $_SESSION['last_payment_intent'] ?? null;
 

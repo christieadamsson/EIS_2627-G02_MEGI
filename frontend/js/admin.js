@@ -20,13 +20,6 @@
     const ADMIN_API = '../../backend/api/admin/';
     const STATS_API = ADMIN_API + 'stats.php';
 
-    // TEMPORARY until the backend login exists: tell PHP which demo admin this is (like WP1–WP4).
-    // TODO(login): remove the X-Demo-User header – PHP will use the session instead.
-    function demoHeaders() {
-        const me = pdpCurrentUser();
-        return { 'X-Demo-User': me && me.username ? me.username : '' };
-    }
-
     // --- 1. Helpers ---
 
     function daysUntil(dateString) {
@@ -285,8 +278,7 @@
     function loadDashboard() {
         fetch(STATS_API, {
             cache: 'no-store',
-            credentials: 'same-origin',
-            headers: demoHeaders()
+            credentials: 'same-origin'   // who the admin is comes from the login session cookie
         }).then(function (res) {
             const type = res.headers.get('Content-Type') || '';
             if (type.indexOf('application/json') === -1) throw new Error('no-backend');
@@ -345,7 +337,7 @@
         // A CSV comes back as a file; an error comes back as JSON
         function download(url, msgEl) {
             say(msgEl, '', 'Preparing…');
-            fetch(url, { cache: 'no-store', credentials: 'same-origin', headers: demoHeaders() })
+            fetch(url, { cache: 'no-store', credentials: 'same-origin' })
                 .then(function (res) {
                     const type = res.headers.get('Content-Type') || '';
                     if (type.indexOf('text/csv') !== -1) {
@@ -395,7 +387,7 @@
             importBtn.disabled = true;
             say(importMsg, '', 'Importing… (checking every row)');
 
-            fetch(ADMIN_API + 'import.php', { method: 'POST', credentials: 'same-origin', headers: demoHeaders(), body: body })
+            fetch(ADMIN_API + 'import.php', { method: 'POST', credentials: 'same-origin', body: body })
                 .then(function (res) {
                     const type = res.headers.get('Content-Type') || '';
                     if (type.indexOf('application/json') === -1) throw new Error('no-backend');
@@ -415,7 +407,7 @@
                 .then(function () { importBtn.disabled = false; });
         });
 
-        fetch(ADMIN_API + 'csv_columns.php', { cache: 'no-store', credentials: 'same-origin', headers: demoHeaders() })
+        fetch(ADMIN_API + 'csv_columns.php', { cache: 'no-store', credentials: 'same-origin' })
             .then(function (res) {
                 const type = res.headers.get('Content-Type') || '';
                 if (type.indexOf('application/json') === -1) throw new Error('no-backend');

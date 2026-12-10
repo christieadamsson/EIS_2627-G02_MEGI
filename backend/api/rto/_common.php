@@ -4,7 +4,7 @@
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../services/RtoService.php';
 
-session_start();
+require_once __DIR__ . '/../_session.php';   // who is logged in (PHP session only, spec §3)
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
@@ -48,25 +48,10 @@ function intField(array $data, string $name): int
     return $value;
 }
 
-/**
- * The logged-in user's id if they have this role ('courier' or 'client'), else a 401 answer.
- * TEMPORARY until the backend login exists (same as WP1/WP2/WP3): the page sends its demo username
- * in the X-Demo-User header. TODO(login): use $_SESSION['user_id'] only.
- */
-function currentUserId(RtoService $service, string $role): int
+/** The logged-in user's id if they have this role ('courier' or 'client'), else 401 / 403. */
+function currentUserId(string $role): int
 {
-    if (isset($_SESSION['user_id'])) {
-        return (int) $_SESSION['user_id'];
-    }
-    $username = $_SERVER['HTTP_X_DEMO_USER'] ?? '';
-    $id = null;
-    if (is_string($username) && $username !== '') {
-        $id = $role === 'courier' ? $service->courierIdForUsername($username) : $service->clientIdForUsername($username);
-    }
-    if ($id === null) {
-        respond(401, ['success' => false, 'error' => 'Log in as an active ' . $role . ' first']);
-    }
-    return $id;
+    return sessionUserId($role);
 }
 
 /** Runs the endpoint's work for a user with this role and turns the result or an error into JSON. */
@@ -74,7 +59,7 @@ function handle(string $role, callable $work): never
 {
     try {
         $service = new RtoService();
-        respond(200, ['success' => true, 'data' => $work($service, currentUserId($service, $role))]);
+        respond(200, ['success' => true, 'data' => $work($service, currentUserId($role))]);
     } catch (RtoException $e) {
         respond($e->getHttpCode(), ['success' => false, 'error' => $e->getMessage()]);
     } catch (Throwable $e) {

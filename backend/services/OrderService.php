@@ -160,15 +160,6 @@ class OrderService
         }, $this->orders->findByClient($clientId));
     }
 
-    /**
-     * TEMPORARY until the backend login exists: map a client username to their user_id.
-     * TODO(login): remove and use $_SESSION['user_id'] only.
-     */
-    public function clientIdForUsername(string $username): ?int
-    {
-        return $this->orders->activeClientIdByUsername($username);
-    }
-
     // ------------------------------------------------------------------ helpers
 
     private function positive(mixed $value, string $field, string $label): float

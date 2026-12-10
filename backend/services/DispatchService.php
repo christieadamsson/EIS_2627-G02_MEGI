@@ -168,15 +168,6 @@ class DispatchService
         }, $this->repo->board());
     }
 
-    /**
-     * TEMPORARY until the backend login exists: map a courier username to their id.
-     * TODO(login): remove and use $_SESSION['user_id'] only.
-     */
-    public function courierIdForUsername(string $username): ?int
-    {
-        return $this->repo->activeCourierIdByUsername($username);
-    }
-
     // ------------------------------------------------------------------ helpers
 
     private function requireCourier(int $courierId): void

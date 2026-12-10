@@ -39,6 +39,24 @@ class StatsService
         $this->repo = $repo ?? new StatsRepository();
     }
 
+    /**
+     * Spec §3: what unregistered visitors may see on the homepage - only these aggregated counts
+     * (routes made today, couriers, vehicles by type). No names, no money, no single orders.
+     */
+    public function publicStats(): array
+    {
+        $byType = array_map(fn ($r) => ['type' => $r['type_name'], 'total' => (int) $r['total']],
+                            $this->repo->approvedVehiclesByType());
+        return [
+            'routes_today'    => $this->repo->routesToday(),
+            'active_couriers' => $this->repo->activeCouriers(),
+            'vehicles'        => [
+                'total'   => array_sum(array_column($byType, 'total')),
+                'by_type' => $byType,
+            ],
+        ];
+    }
+
     /** Everything the admin dashboard shows, in one answer. */
     public function dashboard(int $adminId): array
     {
@@ -88,21 +106,6 @@ class StatsService
             ],
             'deliveries_by_day' => $this->lastDays($this->repo->deliveredPerDay(self::DAYS)),
         ];
-    }
-
-    /**
-     * TEMPORARY until the backend login exists: map an admin username to their id.
-     * TODO(login): remove and use $_SESSION['user_id'] only.
-     */
-    public function adminIdForUsername(string $username): ?int
-    {
-        return $this->repo->activeAdminIdByUsername($username);
-    }
-
-    /** Is this user an active admin? (used by every admin endpoint) */
-    public function isAdmin(int $userId): bool
-    {
-        return $this->repo->isActiveAdmin($userId);
     }
 
     // ------------------------------------------------------------------ helpers

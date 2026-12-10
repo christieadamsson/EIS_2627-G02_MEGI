@@ -1,5 +1,5 @@
 <?php
-// API - GET /backend/api/admin/stats.php      Header (until login exists): X-Demo-User: admin
+// API - GET /backend/api/admin/stats.php      (logged-in admin only)
 // The admin analytics dashboard (spec §6), live from the database:
 //   {success:true, stats:{orders{total, by_status}, people{role:{active,pending,disabled}},
 //    vehicles{by_type[{type,total}], approved, pending, documents{expired,expiring}, warning_days},

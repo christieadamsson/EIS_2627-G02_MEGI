@@ -38,11 +38,9 @@ let backend = null;   // last answer of state.php, or null in prototype mode
 let busy = false;     // one request at a time (no double clicks)
 
 // GET (no body) or POST with a JSON body; resolves with "data", rejects with the backend's message
-// TEMPORARY until the backend login exists: like dispatch.js (WP3), tell PHP which demo courier this is.
-// TODO(login): remove the X-Demo-User header - PHP will use the session instead.
+// Who the courier is comes from the login session cookie (credentials: 'same-origin'), like dispatch.js (WP3).
 function apiRequest(endpoint, body) {
-    const me = pdpCurrentUser();
-    const headers = { Accept: 'application/json', 'X-Demo-User': me && me.username ? me.username : '' };
+    const headers = { Accept: 'application/json' };
     const options = { cache: 'no-store', credentials: 'same-origin', headers: headers };
     if (body !== undefined) {
         headers['Content-Type'] = 'application/json';

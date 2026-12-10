@@ -1,5 +1,5 @@
 <?php
-// API - GET /backend/api/orders/mine.php      Header (until login exists): X-Demo-User: client
+// API - GET /backend/api/orders/mine.php      (logged-in client only)
 // Answers {success:true, orders:[{order_id, status, price, can_pay, recipient, address, product{..}, origin, destination,
 //          courier, created_at, accepted_at, picked_up_at, completed_at}, ...]} - newest first,
 // only the logged-in client's own orders. can_pay = true -> show the WP1 Pay button.
@@ -9,7 +9,7 @@ require_once __DIR__ . '/../../services/RtoService.php';
 
 requireMethod('GET');
 $service  = new OrderService();
-$clientId = currentClientId($service);
+$clientId = currentClientId();
 
 handle('mine', fn () => [
     'orders' => $service->ordersForClient($clientId),

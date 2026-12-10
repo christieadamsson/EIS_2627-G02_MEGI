@@ -6,7 +6,7 @@ require_once __DIR__ . '/_common.php';
 
 requireMethod('GET');
 $service = new DispatchService();
-currentCourierId($service);   // couriers only
+currentCourierId();   // couriers only
 
 handle('board', function () use ($service) {
     $service->processQueue();

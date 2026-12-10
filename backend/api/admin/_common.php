@@ -5,7 +5,7 @@ require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../services/StatsService.php';
 require_once __DIR__ . '/../../services/CsvService.php';
 
-session_start();
+require_once __DIR__ . '/../_session.php';   // who is logged in (PHP session only, spec §3)
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');   // the dashboard must always show the current numbers
 
@@ -24,28 +24,10 @@ function requireMethod(string $method): void
     }
 }
 
-/**
- * The logged-in admin's user id.
- * TEMPORARY until the backend login exists (same as WP1-WP4): the admin page sends its demo
- * username in the X-Demo-User header (or ?as=username), e.g. "admin" = António.
- * TODO(login): remove the fallback and use $_SESSION['user_id'] only.
- */
+/** The logged-in admin's user id (401 if nobody is logged in, 403 for another role). */
 function currentAdminId(): int
 {
-    $service = new StatsService();
-    if (isset($_SESSION['user_id'])) {
-        $id = (int) $_SESSION['user_id'];
-        if (!$service->isAdmin($id)) {
-            respond(403, ['success' => false, 'error' => 'Only an active admin can do this']);
-        }
-        return $id;
-    }
-    $username = $_SERVER['HTTP_X_DEMO_USER'] ?? $_GET['as'] ?? '';
-    $id = is_string($username) && $username !== '' ? $service->adminIdForUsername($username) : null;
-    if ($id === null) {
-        respond(401, ['success' => false, 'error' => 'Log in as an active admin first']);
-    }
-    return $id;
+    return sessionUserId('admin');
 }
 
 /** ?table=... or the form field "table" (users | staff | vehicles | orders). */

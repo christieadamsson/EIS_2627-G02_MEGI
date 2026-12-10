@@ -22,6 +22,22 @@ class StatsRepository
         return array_map('intval', array_column($rows, 'total', 'status'));
     }
 
+    /** Public homepage (spec §3): routes driven today = started or finished today (planned-only routes do not count). */
+    public function routesToday(): int
+    {
+        return (int) $this->db->query(
+            'SELECT COUNT(*) FROM route WHERE started_at >= CURDATE() OR completed_at >= CURDATE()'
+        )->fetchColumn();
+    }
+
+    /** Couriers whose account is active. */
+    public function activeCouriers(): int
+    {
+        return (int) $this->db->query(
+            "SELECT COUNT(*) FROM user WHERE role = 'courier' AND account_status = 'active'"
+        )->fetchColumn();
+    }
+
     /** Number of accounts per role and status: [['role' => 'courier', 'account_status' => 'active', 'total' => 4], ...] */
     public function usersByRoleAndStatus(): array
     {
@@ -135,17 +151,6 @@ class StatsRepository
     }
 
     // -------------------------------------------------------------- who asks
-
-    /** user_id of an ACTIVE admin with this username, or null. TODO(login): only needed until login exists. */
-    public function activeAdminIdByUsername(string $username): ?int
-    {
-        $stmt = $this->db->prepare(
-            "SELECT user_id FROM user WHERE username = :u AND role = 'admin' AND account_status = 'active'"
-        );
-        $stmt->execute([':u' => $username]);
-        $id = $stmt->fetchColumn();
-        return $id === false ? null : (int) $id;
-    }
 
     public function isActiveAdmin(int $userId): bool
     {

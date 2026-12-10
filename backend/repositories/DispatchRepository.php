@@ -240,18 +240,6 @@ class DispatchRepository
 
     // -------------------------------------------------------------- couriers
 
-    /** user_id of an ACTIVE courier with this username, or null. */
-    public function activeCourierIdByUsername(string $username): ?int
-    {
-        $stmt = $this->db->prepare(
-            "SELECT u.user_id FROM user u JOIN courier c ON c.user_id = u.user_id
-             WHERE u.username = :username AND u.account_status = 'active'"
-        );
-        $stmt->execute([':username' => $username]);
-        $id = $stmt->fetchColumn();
-        return $id === false ? null : (int) $id;
-    }
-
     public function isActiveCourier(int $userId): bool
     {
         $stmt = $this->db->prepare(

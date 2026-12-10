@@ -3,7 +3,7 @@
 //   fields: table = users | staff | vehicles | orders,  file = the .csv file
 // Answers {success:true, table, imported: n}
 //      or {success:false, error, errors: ["Line 4: email ... is not valid", ...]} - then NOTHING was saved.
-// Header (until login exists): X-Demo-User: admin
+// Only the logged-in admin (PHP session).
 require_once __DIR__ . '/_common.php';
 
 requireMethod('POST');

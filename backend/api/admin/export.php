@@ -2,7 +2,7 @@
 // API - GET /backend/api/admin/export.php?table=users|staff|vehicles|orders     (admin only)
 //       add &template=1 for an empty file with just the columns an import needs.
 // Answers a .csv download (UTF-8), or JSON {success:false, error} if something is wrong.
-// Header (until login exists): X-Demo-User: admin
+// Only the logged-in admin (PHP session).
 require_once __DIR__ . '/_common.php';
 
 requireMethod('GET');

@@ -8,7 +8,7 @@ require_once __DIR__ . '/_common.php';
 
 requireMethod('GET');
 $service   = new DispatchService();
-$courierId = currentCourierId($service);
+$courierId = currentCourierId();
 
 handle('offer', function () use ($service, $courierId) {
     $service->processQueue();

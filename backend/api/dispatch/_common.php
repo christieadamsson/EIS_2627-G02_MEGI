@@ -4,7 +4,7 @@
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../services/DispatchService.php';
 
-session_start();
+require_once __DIR__ . '/../_session.php';   // who is logged in (PHP session only, spec §3)
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');   // the countdown must never come from a cache
 
@@ -23,23 +23,10 @@ function requireMethod(string $method): void
     }
 }
 
-/**
- * The logged-in courier's user id.
- * TEMPORARY until the backend login exists: the courier page sends its demo username in the
- * X-Demo-User header (or ?as=username on the test page), e.g. "courier" = Constantino.
- * TODO(login): remove the fallback and use $_SESSION['user_id'] only.
- */
-function currentCourierId(DispatchService $service): int
+/** The logged-in courier's user id (401 if nobody is logged in, 403 for another role). */
+function currentCourierId(): int
 {
-    if (isset($_SESSION['user_id'])) {
-        return (int) $_SESSION['user_id'];
-    }
-    $username = $_SERVER['HTTP_X_DEMO_USER'] ?? $_GET['as'] ?? '';
-    $id = is_string($username) && $username !== '' ? $service->courierIdForUsername($username) : null;
-    if ($id === null) {
-        respond(401, ['success' => false, 'error' => 'Log in as an active courier first']);
-    }
-    return $id;
+    return sessionUserId('courier');
 }
 
 /** offer_id from the JSON body, as a positive integer. */

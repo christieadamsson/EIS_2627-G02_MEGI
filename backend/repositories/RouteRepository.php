@@ -42,18 +42,6 @@ class RouteRepository
         return $row ?: null;
     }
 
-    /** user_id of an ACTIVE courier with this username, or null (temporary demo login, like WP3). */
-    public function activeCourierIdByUsername(string $username): ?int
-    {
-        $stmt = $this->db->prepare(
-            'SELECT u.user_id FROM user u JOIN courier c ON c.user_id = u.user_id
-             WHERE u.username = :username AND u.account_status = \'active\''
-        );
-        $stmt->execute([':username' => $username]);
-        $id = $stmt->fetchColumn();
-        return $id === false ? null : (int) $id;
-    }
-
     /** All vehicles of a courier, with the capacity of their type and whether the documents are valid today. */
     public function findVehiclesOfCourier(int $courierId): array
     {

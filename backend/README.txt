@@ -20,7 +20,7 @@ WP2 - Route pooling (api/routes/, all answer JSON {success, data | error})
   POST cancel.php     {"order_id": 9}         delivery not possible, order back to the queue
   POST vehicle.php    {"vehicle_id": 2}       change the active vehicle (planned route must still fit)
   Rules: services/RouteService.php   SQL: repositories/RouteRepository.php   DB: database/wp2_routes.sql
-  Who: session user_id, or (until login is wired) header X-Demo-User: <username>, like WP3 dispatch.
+  Who: the logged-in courier (PHP session, api/_session.php).
 
 WP3 - Dispatch queue & proximity allocation (api/dispatch/, all answer JSON {success, ... | error})
   GET  offer.php      my current proposal: {offer_id, order_id, seconds_left, window: 60, distance_km, product, pickup, dropoff, courier_location} or null
@@ -33,7 +33,7 @@ WP3 - Dispatch queue & proximity allocation (api/dispatch/, all answer JSON {suc
   WP1 calls DispatchService::dispatch() right after a payment; processQueue() is the safety net.
   Rules: services/DispatchService.php   SQL: repositories/DispatchRepository.php   DB: dispatch_offer (schema.sql)
   Try the SQL by hand: database/wp3_queries.sql
-  Who: session user_id, or (until login is wired) header X-Demo-User: <username>. TODO(login).
+  Who: the logged-in courier (PHP session, api/_session.php).
 
 WP4 - Re-weighting & Return to Origin (api/rto/, all answer JSON {success, data | error})
   POST rto/weigh.php       courier  {"order_id": 13, "measured_kg": 6.5}
@@ -52,7 +52,7 @@ Admin dashboard - spec §6 Backoffice analytics (api/admin/, JSON {success, stat
                       role and status, approved vehicles by type, document alerts, deliveries of the last 7 days
   Only an active admin. The page (frontend/js/admin.js) only displays the numbers - every count/sum is SQL.
   Rules: services/StatsService.php   SQL: repositories/StatsRepository.php   needs all 5 SQL scripts imported
-  Who: session user_id, or (until login is wired) header X-Demo-User: admin. TODO(login).
+  Who: the logged-in admin (PHP session, api/_session.php).
 
 CSV import / export - spec §6 (api/admin/, admin only, card "CSV import / export" on 4_admin.html)
   GET  export.php?table=users|staff|vehicles|orders     download as .csv (UTF-8; never the password hash;
@@ -76,7 +76,7 @@ Login & security - spec §3 (api/auth/, JSON {success, user | error[, field]})
   Session: $_SESSION['user_id'] and ['role']. Rules: services/AuthService.php  SQL: repositories/UserRepository.php
   The pages keep a copy {name, username, role} in localStorage; data.js checks it against me.php on every page.
 
-Accounts, vehicles, My account (api/accounts/, api/vehicles/, api/profile/ - session only, no X-Demo-User)
+Accounts, vehicles, My account (api/accounts/, api/vehicles/, api/profile/ - session only)
   GET  accounts/list.php?role=staff|courier|client     admin: staff | staff: couriers, clients, proposed staff
   POST accounts/action.php    {"user_id", "action": approve|reject|disable|enable|remove}
   POST accounts/update.php    {"user_id", "name","email","phone","nif","citizen_card"}   (username: only its owner)
@@ -86,3 +86,14 @@ Accounts, vehicles, My account (api/accounts/, api/vehicles/, api/profile/ - ses
   Rules: "remove" only for accounts WITHOUT history (orders, deliveries, approvals) - otherwise disable.
          A courier with unfinished orders cannot be disabled / removed. Nobody manages their own account here.
   Rules: services/AccountService.php, VehicleService.php   SQL: UserRepository.php, VehicleRepository.php
+
+Who is logged in - every API (spec §3 Single Sign-In)
+  Only the PHP session from api/auth/login.php. api/_session.php -> sessionUserId('client'|'courier'|'admin')
+  uses AuthService::requireRole(): 401 when nobody is logged in, 403 for another role, and the account is
+  read again from the database on every request (a disabled account loses access at once).
+  The temporary X-Demo-User header from before the login existed is gone.
+
+Public homepage numbers - spec §3 (api/public/, NO login needed)
+  GET  stats.php      {routes_today, active_couriers, vehicles{total, by_type[{type,total}]}}
+  Only aggregated counts (no names, no money). routes_today = routes started or finished today.
+  Rules: services/StatsService.php (publicStats)   SQL: repositories/StatsRepository.php

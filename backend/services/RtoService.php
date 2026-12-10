@@ -234,18 +234,6 @@ class RtoService
 
     // ------------------------------------------------------------------ login (temporary)
 
-    /** TEMPORARY until the backend login exists (same as WP1/WP2/WP3). TODO(login) */
-    public function courierIdForUsername(string $username): ?int
-    {
-        return $this->routes->activeCourierIdByUsername($username);
-    }
-
-    /** TEMPORARY until the backend login exists (same as WP1/WP2/WP3). TODO(login) */
-    public function clientIdForUsername(string $username): ?int
-    {
-        return $this->orders->activeClientIdByUsername($username);
-    }
-
     // ------------------------------------------------------------------ helpers
 
     /** Spec §5 with the admin's current rates: old price vs. price with the real weight. */

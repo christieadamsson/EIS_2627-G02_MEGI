@@ -37,15 +37,6 @@ class RouteService
         $this->routes = $routes ?? new RouteRepository();
     }
 
-    /**
-     * TEMPORARY until the backend login exists: map a courier username to their id
-     * (same rule as DispatchService::courierIdForUsername). TODO(login): remove.
-     */
-    public function courierIdForUsername(string $username): ?int
-    {
-        return $this->routes->activeCourierIdByUsername($username);
-    }
-
     // =========================================================
     // Read
     // =========================================================

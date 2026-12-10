@@ -113,6 +113,19 @@ so the login session cookie works:
 - **XAMPP:** place the repository in `htdocs/` and open `http://localhost/<repo-folder>/frontend/html/`
 - **or** from the repository root: `php -S localhost:8000` and open `http://localhost:8000/frontend/html/`
 
+**Configure the backend (once):** copy `backend/config/config.example.php` to `backend/config/config.php`
+(this file is not in Git, it holds the passwords) and fill in:
+
+| Setting | MAMP | XAMPP |
+|---|---|---|
+| `APP_URL` | `http://localhost:8888` (or `.../<repo-folder>`) | `http://localhost/<repo-folder>` |
+| `DB_HOST` / `DB_PORT` | `127.0.0.1` / `8889` | `127.0.0.1` / `3306` |
+| `DB_USER` / `DB_PASS` | `root` / `root` | `root` / *(empty)* |
+| `MG_KEY` | the team's MockGateway test key (WP1 payments) | same |
+| `MG_CAINFO` | `/Applications/MAMP/Library/OpenSSL/cert.pem` | path to XAMPP's `cacert.pem` (or remove the line) |
+
+Then log in on `1_login.html` – every page and API uses the PHP login session.
+
 Import the database scripts in phpMyAdmin in this order (each one builds on the previous):
 
 1. [`../database/schema.sql`](../database/schema.sql) – tables and sample data (recreates the `cms` database)
@@ -153,7 +166,7 @@ deliver each order with e-POD ──► last one closes the route ("Completed")
   finish order #5, switch to the moto `45-XY-90` and tick #9 + #10 (fits), then add #11 (refused on volume)
   or #12 (refused on weight). With the van all four fit.
 - Opened without the PHP server (Live Server / file), the courier page falls back to the browser prototype.
-- Until login uses the server session, the page sends the demo user in the `X-Demo-User` header, like WP3.
+- Who the courier is comes from the login session (the PHP session cookie), like every other page.
 
 ## WP3 – Dispatch flow (Sprint 2)
 

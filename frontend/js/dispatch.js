@@ -43,12 +43,9 @@
 
     // ---------- talking to the backend ----------
 
-    // TEMPORARY until the backend login exists: tell PHP which demo courier this is.
-    // TODO(login): remove the header – PHP will use the session instead.
+    // Who the courier is comes from the login session cookie (credentials: 'same-origin').
     function request(file, options) {
-        const me = pdpCurrentUser();
-        const headers = Object.assign({ 'X-Demo-User': me && me.username ? me.username : '' },
-            options && options.body ? { 'Content-Type': 'application/json' } : {});
+        const headers = options && options.body ? { 'Content-Type': 'application/json' } : {};
         return fetch(API + file, Object.assign({ cache: 'no-store', credentials: 'same-origin' }, options, { headers: headers }))
             .then(function (res) {
                 const type = res.headers.get('Content-Type') || '';

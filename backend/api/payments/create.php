@@ -1,13 +1,13 @@
 <?php
 // API - POST /backend/api/payments/create.php   body: {"order_id": 8}
 //      WP4 re-weighting fee: {"order_id": 16, "type": "rto_adjustment"} (the amount comes from the database)
-// Header (until login exists): X-Demo-User: client
+// Only the logged-in client (PHP session).
 // Answers {success:true, url} (send the browser to url) or {success:false, error}.
 // Thin layer: reads the request, calls PaymentService, writes JSON. No rules, no SQL.
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../services/PaymentService.php';
 
-session_start();
+require_once __DIR__ . '/../_session.php';   // who is logged in (PHP session only, spec §3)
 header('Content-Type: application/json; charset=utf-8');
 
 function respond(int $code, array $body): never
@@ -24,27 +24,14 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $service = new PaymentService();
 
-/**
- * The logged-in client's user id.
- * TEMPORARY until the backend login exists (same as WP2/WP3): the client page sends its demo
- * username in the X-Demo-User header (or ?as=username on the test page), e.g. "client" = Carla.
- * TODO(login): remove the fallback and use $_SESSION['user_id'] only.
- */
-function currentClientId(PaymentService $service): int
+/** The logged-in client's user id (401 if nobody is logged in, 403 for another role). */
+function currentClientId(): int
 {
-    if (isset($_SESSION['user_id'])) {
-        return (int) $_SESSION['user_id'];
-    }
-    $username = $_SERVER['HTTP_X_DEMO_USER'] ?? $_GET['as'] ?? '';
-    $id = is_string($username) && $username !== '' ? $service->clientIdForUsername($username) : null;
-    if ($id === null) {
-        respond(401, ['success' => false, 'error' => 'Log in as an active client first']);
-    }
-    return $id;
+    return sessionUserId('client');
 }
 
 try {
-    $clientId = currentClientId($service);
+    $clientId = currentClientId();
 } catch (Throwable $e) {
     error_log('payments/create: ' . $e->getMessage());
     respond(500, ['success' => false, 'error' => 'Internal error']);

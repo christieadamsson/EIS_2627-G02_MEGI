@@ -5,7 +5,7 @@ require_once __DIR__ . '/_common.php';
 
 requireMethod('POST');
 $service   = new DispatchService();
-$courierId = currentCourierId($service);
+$courierId = currentCourierId();
 $offerId   = offerIdFromBody();
 
 handle('decline', function () use ($service, $courierId, $offerId) {

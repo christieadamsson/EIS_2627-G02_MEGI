@@ -163,15 +163,6 @@ class PaymentService
         return true;
     }
 
-    /**
-     * TEMPORARY until the backend login exists: map a client username to their user_id.
-     * TODO(login): remove and use $_SESSION['user_id'] only.
-     */
-    public function clientIdForUsername(string $username): ?int
-    {
-        return $this->orders->activeClientIdByUsername($username);
-    }
-
     /** 'order' or 'rto_adjustment' (so return.php can show the right message), or null. */
     public function typeOfPayment(string $piId): ?string
     {
