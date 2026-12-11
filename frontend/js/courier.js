@@ -1182,14 +1182,14 @@ document.addEventListener('keydown', function (e) {
 
 
 // --- 4b. My vehicles: register a vehicle / renew documents ---
-// Everything sent here gets status 'Pending' in pdpVehicles (data.js) and shows up
-// under "Vehicle Approvals" and "Document Alerts" on the staff page (5_staff.html).
+// Everything sent here gets status 'Pending' (in the database, or in pdpVehicles without the PHP server)
+// and shows up under "Vehicle Approvals" and "Document Alerts" on the staff page (5_staff.html).
 // The vehicle can only be used for a route after staff approves it.
 
 const vehicleForm = document.getElementById('vehicle-form');
 const vfError = document.getElementById('vf-error');
-// Registering vehicles is not connected to the database yet (not part of WP2)
-const VEHICLE_FORM_OFFLINE = 'Vehicle registration is not connected to the database yet';
+// With the PHP server the form saves in the database (backend/api/vehicles/register.php, renew.php);
+// without it (Live Server) it keeps the Sprint 1 browser copy.
 let renewPlate = null;   // null = registering a new vehicle, else the plate being renewed
 
 function documentText(label, dateString) {
@@ -1230,7 +1230,7 @@ function renderMyVehicles(route, started) {
                 </div>
                 <div class="order-row-actions">
                     <button type="button" class="btn-secondary" data-vehicle-action="renew" data-plate="${escapeHtml(v.plate)}"
-                        ${backend ? 'disabled title="' + VEHICLE_FORM_OFFLINE + '"' : (inUse ? 'disabled title="Finish your current route first"' : '')}>Renew documents</button>
+                        ${inUse ? 'disabled title="Finish your current route first"' : ''}>Renew documents</button>
                 </div>
             </div>`;
     }).join('');
@@ -1246,6 +1246,10 @@ function openVehicleForm(plate) {
     document.getElementById('vf-inspection').min = today;
 
     document.getElementById('vf-details').hidden = renewPlate !== null;
+    // Database: the capacity comes from the vehicle type (WP2), so there is nothing to type in
+    ['vf-weight', 'vf-volume'].forEach(function (id) {
+        document.getElementById(id).parentElement.hidden = !!backend;
+    });
     document.getElementById('vehicle-form-title').textContent =
         renewPlate ? 'Renew documents – ' + renewPlate : 'Register a vehicle';
 
@@ -1273,6 +1277,8 @@ function submitVehicleForm(e) {
     const insurance = document.getElementById('vf-insurance').value;
     const inspection = document.getElementById('vf-inspection').value;
     const file = document.getElementById('vf-certificate').files[0];
+
+    if (backend) return submitVehicleToServer(insurance, inspection, file, fail);
 
     const vehicles = pdpGetVehicles();
     let vehicle;
@@ -1314,6 +1320,48 @@ function submitVehicleForm(e) {
         ' sent to staff for approval. You can use it once it is approved.');
     closeVehicleForm();
     render();
+}
+
+// Database mode: the server checks everything again (plate free, type, dates) and saves the vehicle
+// as 'Pending'. Only the certificate's file name is sent - the upload itself is simulated, like the e-POD photo.
+function submitVehicleToServer(insurance, inspection, file, fail) {
+    if (busy) return;
+    const renewing = renewPlate !== null;
+    const payload = { insurance: insurance, inspection: inspection, certificate: file ? file.name : '' };
+    let path;
+    if (renewing) {
+        const v = myVehicles().find(function (x) { return x.plate === renewPlate; });
+        if (!v) return fail('This vehicle is no longer in your list.');
+        payload.vehicle_id = v.dbId;
+        path = 'vehicles/renew.php';
+    } else {
+        payload.plate = document.getElementById('vf-plate').value.trim().toUpperCase();
+        payload.model = document.getElementById('vf-model').value.trim();
+        payload.type = document.getElementById('vf-type').value;
+        path = 'vehicles/register.php';
+    }
+
+    const submit = document.getElementById('btn-vehicle-submit');
+    busy = true;
+    submit.disabled = true;
+    pdpApi(path, payload).then(function (result) {
+        if (!result.ok) {
+            fail(result.body.error || 'Could not save the vehicle.');
+            return;
+        }
+        const plate = result.body.vehicle.plate;
+        closeVehicleForm();
+        return loadBackendState().then(function () {
+            render();
+            showMessage('success', (renewing ? 'New documents for ' : 'Vehicle ') + plate +
+                ' sent to staff for approval. You can use it once it is approved.');
+        });
+    }).catch(function () {
+        fail('Saved, but the page could not reload. Please refresh.');
+    }).finally(function () {
+        busy = false;
+        submit.disabled = false;
+    });
 }
 
 document.getElementById('btn-new-vehicle').addEventListener('click', function () { openVehicleForm(null); });
@@ -1416,9 +1464,6 @@ function init() {
     loadBackendState()
         .then(function () {
             showDataMode('Route data comes from the database. Weight and volume are checked by the server.');
-            const register = document.getElementById('btn-new-vehicle');
-            register.disabled = true;
-            register.title = VEHICLE_FORM_OFFLINE;
             document.getElementById('btn-reset').hidden = true;   // resets browser data only
             document.querySelector('.map-legend').innerHTML =
                 '<span class="legend-dot legend-depot"></span> Depot (FEUP)' +

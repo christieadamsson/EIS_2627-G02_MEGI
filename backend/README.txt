@@ -82,6 +82,11 @@ Accounts, vehicles, My account (api/accounts/, api/vehicles/, api/profile/ - ses
   POST accounts/update.php    {"user_id", "name","email","phone","nif","citizen_card"}   (username: only its owner)
   POST accounts/create_staff.php  admin: new staff is active | staff: proposed, pending until an admin approves
   GET  vehicles/list.php      POST vehicles/review.php {"vehicle_id", "action": approve|reject}   staff only
+  POST vehicles/register.php  courier: {"plate","model","type": Bike|Moto|Van|Truck,"insurance","inspection","certificate"}
+  POST vehicles/renew.php     courier, own vehicle: {"vehicle_id","insurance","inspection","certificate"}
+         New and renewed vehicles are 'Pending' until staff approves them. Capacity comes from the vehicle type (WP2).
+         Dates: today or later. Only the certificate's file name is stored (upload simulated, like the e-POD photo).
+         Renewing is refused while the vehicle is on a started route.
   GET  profile/me.php         POST profile/update.php      POST profile/password.php {"current","next"}
   Rules: "remove" only for accounts WITHOUT history (orders, deliveries, approvals) - otherwise disable.
          A courier with unfinished orders cannot be disabled / removed. Nobody manages their own account here.
