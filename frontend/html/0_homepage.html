@@ -98,7 +98,8 @@
         <p>PDP - Pigeon Delivery Parcel | M.EGI017 Enterprise Information Systems - Group 2</p>
     </footer>
 
-    <!-- Tracking form: validation + lookup in the sample data (data.js) -->
+    <!-- Tracking form: validation, then the logged-in client's own orders from the database (orders/mine.php);
+         without the PHP server (Live Server) it falls back to the sample data in data.js -->
     <script>
         function showTrackingMessage(type, html) {
             var msgBox = document.getElementById("tracking-msg");
@@ -136,16 +137,39 @@
                 return false;
             }
 
-            var order = pdpFindClientOrder(id, pdpCurrentUser().name);
+            // The client's own orders from the database (orders/mine.php). RR-1008 = order 8.
+            var orderId = Number(id.slice(3)) - 1000;
+            pdpApi("orders/mine.php").then(function (result) {
+                if (result.ok) {
+                    var found = result.body.orders.filter(function (o) { return o.order_id === orderId; })[0];
+                    showTrackingResult(id, found ? { status: found.status, address: found.address || "" } : null, field);
+                } else if (result.status === 401) {
+                    showTrackingMessage("error", "Your session has ended. <a href=\"" + pdpLoginUrl("2_client.html#" + id) + "\">Log in again</a>.");
+                } else if (result.status === 0 || result.body.success === undefined) {
+                    // No PHP server (Live Server): the Sprint 1 sample data in this browser
+                    showTrackingResult(id, pdpFindClientOrder(id, pdpCurrentUser().name), field);
+                } else {
+                    showTrackingMessage("error", escapeText(result.body.error || "Your orders could not be loaded."));
+                }
+            });
+            return false;
+        }
+
+        function showTrackingResult(id, order, field) {
             if (!order) {
                 field.classList.add("input-error");
                 showTrackingMessage("error", "No parcel " + id + " found in your orders.");
-                return false;
+                return;
             }
+            var place = order.address.split(",").pop().trim();
+            showTrackingMessage("success", id + ": " + escapeText(order.status) + (place ? " – to " + escapeText(place) : "") +
+                ". <a href=\"2_client.html#" + id + "\">See details in the client area</a>");
+        }
 
-            showTrackingMessage("success", order.id + ": " + order.status + " – to " + order.address.split(",").pop().trim() +
-                ". <a href=\"2_client.html#" + order.id + "\">See details in the client area</a>");
-            return true;
+        function escapeText(text) {
+            var div = document.createElement("div");
+            div.textContent = text == null ? "" : String(text);
+            return div.innerHTML;
         }
     </script>
 

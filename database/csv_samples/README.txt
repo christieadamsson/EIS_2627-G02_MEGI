@@ -1,5 +1,5 @@
 Sample files for the admin CSV import (4_admin.html -> "CSV import / export").
-Import them in this order on a freshly imported database (schema.sql ... wp4_reweighing.sql):
+Import them in this order on a freshly imported database (schema.sql ... support_requests.sql):
 
 1_users_sample.csv     table "users"    - client Diana, active courier Duarte, courier Pedro (waits for approval)
 2_staff_sample.csv     table "staff"    - Johan and Elin (wait for the admin's approval)

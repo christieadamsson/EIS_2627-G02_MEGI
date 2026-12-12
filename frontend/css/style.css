@@ -3027,3 +3027,44 @@ body.is-busy .courier-section button {
     color: #9a3412;
     font-weight: 600;
 }
+
+/* Customer service: spam trap field, never shown to people */
+.cs-hp {
+    position: absolute;
+    left: -10000px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
+/* Staff page: customer requests (support.js) */
+.support-item {
+    align-items: flex-start;
+    gap: 16px;
+}
+
+.support-open {
+    border-left: 3px solid #72cff9;
+    padding-left: 12px;
+}
+
+.support-body {
+    min-width: 0;
+}
+
+.support-message {
+    margin: 6px 0 0;
+    font-size: 14px;
+    color: #334155;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.support-done {
+    display: flex;
+    flex-direction: column;
+    font-size: 13px;
+    color: #5e6c84;
+    text-align: right;
+    white-space: nowrap;
+}

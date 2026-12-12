@@ -104,6 +104,15 @@ Public numbers for visitors - spec §3 (no login)
                             Shown on the homepage (frontend/js/homepage.js).
   Rules: StatsService::publicSummary()   SQL: StatsRepository::routesToday(), activeCouriers(), approvedVehiclesByType()
 
+Customer service requests (api/support/)   DB: database/support_requests.sql (import after schema.sql)
+  POST support/submit.php        NO login: {"name","email","tracking": "RR-1042" or "","message"} -> {request:{request_id, created_at}}
+                                 Same rules as the form. The tracking number is stored as typed; the staff list shows
+                                 that order's status when it exists (RR-1006 = order 6).
+                                 Spam: hidden "website" field + at most 5 requests per browser session per hour.
+  GET  support/list.php          staff: every request, open ones first, newest first
+  POST support/mark_handled.php  staff: {"request_id"} -> Handled, with who and when
+  Rules: services/SupportService.php   SQL: repositories/SupportRepository.php
+
 Pricing - spec §5 (api/pricing/)
   GET  pricing/rates.php    public: {success, pricing:{fee_base, rate_km, rate_kg, updated_at, updated_by}}
                             used by the client's price preview and the admin form (data.js pdpLoadPricing())

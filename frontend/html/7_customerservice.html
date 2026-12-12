@@ -100,6 +100,11 @@
                         <textarea id="contact-message" class="form-input cs-textarea" rows="5"></textarea>
                         <span class="field-error" id="contact-message-error"></span>
                     </div>
+                    <!-- Hidden from people (spam trap): only bots fill this in -->
+                    <div class="cs-hp" aria-hidden="true">
+                        <label for="contact-website">Website</label>
+                        <input type="text" id="contact-website" tabindex="-1" autocomplete="off">
+                    </div>
                     <div id="contact-msg" class="form-msg" role="status" hidden></div>
                     <button type="submit" class="btn-create-shipment cs-submit">SEND MESSAGE</button>
                 </form>
@@ -132,10 +137,12 @@
 
     <script src="../js/data.js"></script>
     <script>
-        // Contact form validation
+        // Contact form: checked here first, then saved through backend/api/support/submit.php
+        // (no login needed). The request gets a timestamp and appears for staff on 5_staff.html.
         (function () {
             var form = document.getElementById("contact-form");
             var msg = document.getElementById("contact-msg");
+            var button = form.querySelector("button[type=submit]");
             var emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
             function setError(input, text) {
@@ -148,8 +155,23 @@
                 document.getElementById(input.id + "-error").textContent = "";
             }
 
+            function showMsg(type, text) {
+                msg.hidden = false;
+                msg.className = "form-msg " + (type === "error" ? "msg-error" : "msg-success");
+                msg.textContent = text;
+            }
+
             form.querySelectorAll("input, textarea").forEach(function (input) {
+                if (input.id === "contact-website") return;
                 input.addEventListener("input", function () { clearError(input); });
+            });
+
+            // Logged-in users: fill in name and email from their account
+            pdpApi("profile/me.php").then(function (result) {
+                if (!result.ok || !result.body.account) return;
+                var name = document.getElementById("contact-name"), email = document.getElementById("contact-email");
+                if (!name.value) name.value = result.body.account.name || "";
+                if (!email.value) email.value = result.body.account.email || "";
             });
 
             form.addEventListener("submit", function (e) {
@@ -158,26 +180,48 @@
                 var email = document.getElementById("contact-email");
                 var tracking = document.getElementById("contact-tracking");
                 var text = document.getElementById("contact-message");
+                var fields = { name: name, email: email, tracking: tracking, message: text };
                 var valid = true;
                 [name, email, tracking, text].forEach(clearError);
 
-                if (name.value.trim() === "") { setError(name, "Please enter your name."); valid = false; }
+                if (name.value.trim().length < 2) { setError(name, "Please enter your name."); valid = false; }
                 if (email.value.trim() === "") { setError(email, "Please enter your email."); valid = false; }
                 else if (!emailPattern.test(email.value.trim())) { setError(email, "Please enter a valid email address."); valid = false; }
                 if (tracking.value.trim() !== "" && !PDP_TRACKING_PATTERN.test(tracking.value.trim())) {
                     setError(tracking, "Tracking numbers look like RR-1042."); valid = false;
                 }
                 if (text.value.trim().length < 10) { setError(text, "Please write a message of at least 10 characters."); valid = false; }
+                else if (text.value.trim().length > 2000) { setError(text, "Please keep the message under 2000 characters."); valid = false; }
 
-                msg.hidden = false;
                 if (!valid) {
-                    msg.className = "form-msg msg-error";
-                    msg.textContent = "Please fix the highlighted fields.";
+                    showMsg("error", "Please fix the highlighted fields.");
                     return;
                 }
-                msg.className = "form-msg msg-success";
-                msg.textContent = "Thank you, " + name.value.trim() + "! We will answer within one working day.";
-                form.reset();
+
+                button.disabled = true;
+                pdpApi("support/submit.php", {
+                    name: name.value.trim(),
+                    email: email.value.trim(),
+                    tracking: tracking.value.trim().toUpperCase(),
+                    message: text.value.trim(),
+                    website: document.getElementById("contact-website").value
+                }).then(function (result) {
+                    button.disabled = false;
+                    if (result.ok) {
+                        var r = result.body.request;
+                        showMsg("success", "Thank you, " + name.value.trim() + "! Your request" +
+                            (r.request_id ? " #" + r.request_id : "") + " was received on " +
+                            pdpFormatDbDateTime(r.created_at) + ". We will answer by email within one working day.");
+                        form.reset();
+                        return;
+                    }
+                    if (result.status === 0 || result.body.success === undefined) {
+                        showMsg("error", "The message could not be sent: open the site through the PHP server (MAMP).");
+                        return;
+                    }
+                    if (result.body.field && fields[result.body.field]) setError(fields[result.body.field], result.body.error);
+                    showMsg("error", result.body.error || "The message could not be sent. Please try again.");
+                });
             });
         })();
     </script>

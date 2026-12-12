@@ -135,7 +135,8 @@ Import the database scripts in phpMyAdmin in this order (each one builds on the 
 4. [`../database/demo_orders.sql`](../database/demo_orders.sql) – recipients/addresses for the sample orders + the prototype's demo orders 13–16
 5. [`../database/wp4_reweighing.sql`](../database/wp4_reweighing.sql) – re-weighting / Return to Origin table and sample holds (WP4).
    **The courier and client pages need this step** (they show weighings and holds).
-6. Optional: [`../database/wp3_queries.sql`](../database/wp3_queries.sql) – the WP3 dispatch queries to try by hand (read-only, except expiring old offers)
+6. [`../database/support_requests.sql`](../database/support_requests.sql) – customer service requests (the form on 7_customerservice.html, listed for staff)
+7. Optional: [`../database/wp3_queries.sql`](../database/wp3_queries.sql) – the WP3 dispatch queries to try by hand (read-only, except expiring old offers)
 
 The database accounts use the same logins as the demo table above
 (e.g. `courier` / `courier123`, `coraline` / `coraline123`, `admin` / `admin123`).
