@@ -26,7 +26,7 @@ class AccountService
 
     /** What "history" means per role, for the message when Remove is refused. */
     private const HISTORY = [
-        'staff'   => 'approved couriers or reviewed vehicles',
+        'staff'   => 'approved couriers, reviewed vehicles or handled customer requests',
         'courier' => 'deliveries or routes',
         'client'  => 'orders',
     ];

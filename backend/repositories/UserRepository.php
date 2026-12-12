@@ -174,7 +174,7 @@ class UserRepository
 
     /**
      * True when other records point to this account, so deleting it would lose history:
-     *   staff:   couriers they approved, vehicles they reviewed
+     *   staff:   couriers they approved, vehicles they reviewed, customer requests they handled
      *   courier: orders they took, routes, re-weighing checks
      *   client:  products / orders they created
      * Some of these foreign keys are ON DELETE SET NULL / CASCADE, so the database alone would NOT stop it.
@@ -182,7 +182,8 @@ class UserRepository
     public function hasHistory(int $userId, string $role): bool
     {
         $checks = [
-            'staff'   => ['SELECT 1 FROM courier WHERE approved_by = :id', 'SELECT 1 FROM vehicle WHERE reviewed_by = :id'],
+            'staff'   => ['SELECT 1 FROM courier WHERE approved_by = :id', 'SELECT 1 FROM vehicle WHERE reviewed_by = :id',
+                          'SELECT 1 FROM support_request WHERE handled_by = :id'],
             'courier' => ['SELECT 1 FROM orders WHERE courier_id = :id', 'SELECT 1 FROM route WHERE courier_id = :id',
                           'SELECT 1 FROM weight_check WHERE courier_id = :id'],
             'client'  => ['SELECT 1 FROM product WHERE client_id = :id', 'SELECT 1 FROM orders WHERE client_id = :id'],
