@@ -10,13 +10,13 @@ USE cms;
 
 -- Price of the order in EUROS (e.g. 9.70). Calculated by the server when the order is created.
 -- The gateway is sent cents: (int) round(price * 100).
--- TODO(team): move this column into the orders table in schema.sql and delete this ALTER.
+-- Added here (not in schema.sql) so the WP1 tables and columns stay together in one script.
 ALTER TABLE orders ADD COLUMN price DECIMAL(10,2) NULL AFTER dest_lon;
 
 -- Who receives the parcel and where (the "New shipment" form on 2_client.html asks for both).
 -- NULL is allowed so the older seed inserts in schema.sql / wp2_routes.sql still work;
 -- demo_orders.sql fills them in for the sample orders, orders/create.php requires them.
--- TODO(team): move these two columns into the orders table in schema.sql and delete this ALTER.
+-- Also added here, next to price, because the WP1 order form (orders/create.php) is what fills them.
 ALTER TABLE orders
     ADD COLUMN recipient_name   VARCHAR(100) NULL AFTER product_id,
     ADD COLUMN delivery_address VARCHAR(200) NULL AFTER recipient_name;
