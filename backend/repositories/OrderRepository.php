@@ -94,7 +94,7 @@ class OrderRepository
     }
 
     /**
-     * The biggest weight and volume any vehicle type can carry (vehicle_type, from wp2_routes.sql).
+     * The biggest weight and volume any vehicle type can carry (vehicle_type, from cms_database.sql Part 3).
      * A parcel above this could never be dispatched, so it is refused when ordering.
      */
     public function largestVehicleCapacity(): ?array

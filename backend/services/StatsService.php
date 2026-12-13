@@ -28,7 +28,7 @@ class StatsService
     /** A vehicle document counts as "expiring" this many days ahead (same as the staff page). */
     public const WARNING_DAYS = 30;
 
-    /** Every order status, in the order of the flow (schema.sql). Statuses without orders show 0. */
+    /** Every order status, in the order of the flow (cms_database.sql Part 1). Statuses without orders show 0. */
     private const ORDER_STATUSES = ['Awaiting Payment', 'Pending', 'Initiated', 'In Progress',
                                     'RTO Hold', 'Completed', 'Returned', 'Cancelled'];
 

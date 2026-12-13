@@ -19,7 +19,7 @@ WP2 - Route pooling (api/routes/, all answer JSON {success, data | error})
   POST complete.php   {"order_id": 9, "pod_type": "Signature" | "Photo", "pod_file": "door.jpg"}
   POST cancel.php     {"order_id": 9}         delivery not possible, order back to the queue
   POST vehicle.php    {"vehicle_id": 2}       change the active vehicle (planned route must still fit)
-  Rules: services/RouteService.php   SQL: repositories/RouteRepository.php   DB: database/wp2_routes.sql
+  Rules: services/RouteService.php   SQL: repositories/RouteRepository.php   DB: database/cms_database.sql, Part 3
   Who: the logged-in courier (PHP session, api/_session.php).
 
 WP3 - Dispatch queue & proximity allocation (api/dispatch/, all answer JSON {success, ... | error})
@@ -29,9 +29,9 @@ WP3 - Dispatch queue & proximity allocation (api/dispatch/, all answer JSON {suc
   GET  board.php      every open order: Waiting / Offered (courier, seconds_left) / Accepted / On the road
   Every request first expires offers older than 60 s and offers waiting paid orders (no cron on MAMP).
   Nearest = Haversine distance from the courier's last drop-off (view courier_last_dropoff), FEUP depot if none.
-  Capacity = vehicle TYPE limits (vehicle_type, from wp2_routes.sql) – the same as WP2.
+  Capacity = vehicle TYPE limits (vehicle_type, from cms_database.sql Part 3) – the same as WP2.
   WP1 calls DispatchService::dispatch() right after a payment; processQueue() is the safety net.
-  Rules: services/DispatchService.php   SQL: repositories/DispatchRepository.php   DB: dispatch_offer (schema.sql)
+  Rules: services/DispatchService.php   SQL: repositories/DispatchRepository.php   DB: dispatch_offer (cms_database.sql Part 1)
   Try the SQL by hand: database/wp3_queries.sql
   Who: the logged-in courier (PHP session, api/_session.php).
 
@@ -44,7 +44,7 @@ WP4 - Re-weighting & Return to Origin (api/rto/, all answer JSON {success, data 
                            paid -> order 'Initiated' again for the same courier, product weight = real weight
   GET  routes/state.php    + "rto": {on_hold: [...], weighed: [...]}     GET orders/mine.php  + "rto": [...]
   Fee = (MAX(real kg, m3 x 200) - MAX(declared kg, m3 x 200)) x rate_kg + distance origin->destination x rate_km
-  Rules: services/RtoService.php   SQL: repositories/RtoRepository.php   DB: database/wp4_reweighing.sql
+  Rules: services/RtoService.php   SQL: repositories/RtoRepository.php   DB: database/cms_database.sql, Part 5
 
 Admin dashboard - spec §6 Backoffice analytics (api/admin/, JSON {success, stats | error})
   GET  stats.php      orders by status, gains by month (last 6), total gains, average delivery time
@@ -104,7 +104,7 @@ Public numbers for visitors - spec §3 (no login)
                             Shown on the homepage (frontend/js/homepage.js).
   Rules: StatsService::publicSummary()   SQL: StatsRepository::routesToday(), activeCouriers(), approvedVehiclesByType()
 
-Customer service requests (api/support/)   DB: database/support_requests.sql (import after schema.sql)
+Customer service requests (api/support/)   DB: database/cms_database.sql (Part 6)
   POST support/submit.php        NO login: {"name","email","tracking": "RR-1042" or "","message"} -> {request:{request_id, created_at}}
                                  Same rules as the form. The tracking number is stored as typed; the staff list shows
                                  that order's status when it exists (RR-1006 = order 6).

@@ -1,8 +1,8 @@
 -- =========================================================
 -- WP3 – Dynamic Dispatch Queue & Proximity Allocation: the SQL behind it
--- Run AFTER schema.sql, wp1_payments.sql and wp2_routes.sql (phpMyAdmin -> cms -> SQL tab).
+-- Run AFTER database/cms_database.sql (phpMyAdmin -> cms -> SQL tab).
 -- Capacity comes from the vehicle TYPE (vehicle_type.max_weight_kg / max_vol_m3, added by
--- wp2_routes.sql), so dispatch (WP3) and route pooling (WP2) use the same limits.
+-- cms_database.sql Part 3), so dispatch (WP3) and route pooling (WP2) use the same limits.
 --
 -- These are the queries DispatchRepository.php will run with PDO. Here they use
 -- @variables so they can be tried by hand; in PHP each @variable becomes a "?"
@@ -24,7 +24,7 @@ WHERE status = 'Offered' AND expires_at < NOW();
 
 
 -- ---------------------------------------------------------
--- 2. Where is every courier? (= last drop-off, view from schema.sql)
+-- 2. Where is every courier? (= last drop-off, view from cms_database.sql Part 1)
 -- ---------------------------------------------------------
 SELECT u.name, d.lat, d.lon, d.completed_at
 FROM courier_last_dropoff d

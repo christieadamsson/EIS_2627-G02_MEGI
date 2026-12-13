@@ -3,7 +3,7 @@
 // Every query is a prepared statement (PDO placeholders), never string-built SQL.
 // The same queries can be tried by hand in database/wp3_queries.sql.
 // Capacity comes from the vehicle TYPE (vehicle_type.max_weight_kg / max_vol_m3, added by
-// database/wp2_routes.sql) – the same limits WP2 uses for route pooling, as the spec says.
+// database/cms_database.sql, Part 3) – the same limits WP2 uses for route pooling, as the spec says.
 require_once __DIR__ . '/Database.php';
 
 class DispatchRepository

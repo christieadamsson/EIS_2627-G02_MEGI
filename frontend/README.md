@@ -59,7 +59,7 @@ An internet connection is needed for the maps to load.
 Open the repository in VS Code and click **Go Live** – the root `index.html` sends you straight to the homepage
 (the port is set to `5501` in `.vscode/settings.json`).
 
-Demo accounts (prototype only):
+Demo accounts (the database logins):
 
 | Role | Name | Email (login) | Password |
 |---|---|---|---|
@@ -70,12 +70,6 @@ Demo accounts (prototype only):
 | Courier | Cleopatra Carrier | `cleopatra@pdp.pt` | `cleopatra123` |
 | Staff | Sofia Staff | `staff@pdp.pt` | `staff123` |
 | Admin | António Admin | `admin@pdp.pt` | `admin123` |
-| **Master (temporary, testing only)** | Master Tester | `master@pdp.pt` | `master123` |
-
-**Master account (temporary):** while logged in as master, a **"View as"** menu appears in the header.
-Pick any account to act as them without a password; opening a page of another role switches
-automatically instead of showing "No access". Turn it off before handing in:
-`PDP_MASTER_ENABLED = false` in `js/data.js` (and remove the account from `PDP_DEMO_USERS`).
 
 Each extra courier has one approved vehicle (Coraline: van, Confucius: moto, Cleopatra: truck)
 and one finished delivery in a different part of Porto (Matosinhos, Gaia, Foz). For WP3 that last drop-off is the courier's current location.
@@ -126,17 +120,13 @@ so the login session cookie works:
 
 Then log in on `1_login.html` – every page and API uses the PHP login session.
 
-Import the database scripts in phpMyAdmin in this order (each one builds on the previous):
+Import **one** script in phpMyAdmin (Import → choose the file → Go):
 
-1. [`../database/schema.sql`](../database/schema.sql) – tables and sample data (recreates the `cms` database)
-2. [`../database/wp1_payments.sql`](../database/wp1_payments.sql) – prices and payments (WP1)
-3. [`../database/wp2_routes.sql`](../database/wp2_routes.sql) – vehicle type capacities, route pooling sample data (WP2).
-   **WP3 dispatch needs this step too:** it checks capacity against the same vehicle type limits.
-4. [`../database/demo_orders.sql`](../database/demo_orders.sql) – recipients/addresses for the sample orders + the prototype's demo orders 13–16
-5. [`../database/wp4_reweighing.sql`](../database/wp4_reweighing.sql) – re-weighting / Return to Origin table and sample holds (WP4).
-   **The courier and client pages need this step** (they show weighings and holds).
-6. [`../database/support_requests.sql`](../database/support_requests.sql) – customer service requests (the form on 7_customerservice.html, listed for staff)
-7. Optional: [`../database/wp3_queries.sql`](../database/wp3_queries.sql) – the WP3 dispatch queries to try by hand (read-only, except expiring old offers)
+- [`../database/cms_database.sql`](../database/cms_database.sql) – the whole database: tables and sample data
+  for every module (core, WP1 payments, WP2 routes, demo orders, WP4 re-weighting, customer service).
+  It drops and recreates the `cms` database, so importing it again resets the demo.
+- Optional: [`../database/wp3_queries.sql`](../database/wp3_queries.sql) – the WP3 dispatch queries to try by hand
+  (read-only, except expiring old offers). Not needed for the website.
 
 The database accounts use the same logins as the demo table above
 (e.g. `courier` / `courier123`, `coraline` / `coraline123`, `admin` / `admin123`).

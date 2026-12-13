@@ -1,5 +1,5 @@
 <?php
-// DAL - customer service requests (table support_request, database/support_requests.sql).
+// DAL - customer service requests (table support_request, database/cms_database.sql, Part 6).
 require_once __DIR__ . '/Database.php';
 
 class SupportRepository

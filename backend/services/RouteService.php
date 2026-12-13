@@ -501,6 +501,8 @@ class RouteService
             'origin_lon'   => (float) $o['origin_lon'],
             'dest_lat'     => (float) $o['dest_lat'],
             'dest_lon'     => (float) $o['dest_lon'],
+            'recipient'    => $o['recipient_name'] ?? null,     // who receives the parcel (orders.recipient_name)
+            'address'      => $o['delivery_address'] ?? null,   // where to (orders.delivery_address)
             'created_at'   => $o['created_at'],
             'accepted_at'  => $o['accepted_at'],
             'picked_up_at' => $o['picked_up_at'],

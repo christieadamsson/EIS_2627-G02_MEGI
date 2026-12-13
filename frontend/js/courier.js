@@ -103,8 +103,9 @@ function fromDbOrder(o) {
     return {
         id: '#' + o.order_id,
         dbId: o.order_id,
-        recipient: o.description,
-        address: 'Drop-off ' + o.dest_lat.toFixed(4) + ', ' + o.dest_lon.toFixed(4),
+        // Recipient and address from the order; coordinates only if an (old) order has no address
+        recipient: o.recipient || 'Recipient not given',
+        address: o.address || 'Drop-off ' + o.dest_lat.toFixed(4) + ', ' + o.dest_lon.toFixed(4),
         product: { description: o.description, category: o.category, weightKg: o.weight_kg, volumeM3: o.volume_m3 },
         status: o.status,
         attempt: o.attempt,

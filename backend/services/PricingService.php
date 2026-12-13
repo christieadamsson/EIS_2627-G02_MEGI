@@ -50,7 +50,7 @@ class PricingService
     {
         $rates = $this->repo->getRates();
         if ($rates === null) {
-            throw new RuntimeException('pricing_config has no rates (import schema.sql)');
+            throw new RuntimeException('pricing_config has no rates (import database/cms_database.sql)');
         }
         return $rates;
     }
@@ -80,7 +80,7 @@ class PricingService
             $values[$field] = $this->amount($input[$field] ?? null, $field, $limit['label'], $limit['max']);
         }
         if (!$this->repo->updateRates($values['fee_base'], $values['rate_km'], $values['rate_kg'], $adminId)) {
-            throw new RuntimeException('pricing_config has no rates (import schema.sql)');
+            throw new RuntimeException('pricing_config has no rates (import database/cms_database.sql)');
         }
         return $this->current();
     }

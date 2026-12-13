@@ -12,6 +12,7 @@ class RouteRepository
     private const ORDER_COLUMNS =
         'o.order_id, o.route_id, o.courier_id, o.status, o.attempt, o.price,
          o.origin_lat, o.origin_lon, o.dest_lat, o.dest_lon,
+         o.recipient_name, o.delivery_address,
          o.created_at, o.accepted_at, o.picked_up_at, o.completed_at,
          p.description, p.category, p.weight_kg, p.volume_m3';
 
